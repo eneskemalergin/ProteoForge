@@ -55,7 +55,10 @@ def p_adjust(
         ``"BY"``, or ``"qvalue"``.
     n_tests
         Total number of tests in the correction family. Defaults to
-        ``len(pvalues)``.
+        ``len(pvalues)``. For ``"bonferroni"``, ``"holm"``, ``"hommel"``,
+        ``"hochberg"``, ``"fdr"``, ``"fdr_bh"``, and ``"BY"``, tests that are
+        not in ``pvalues`` count as p = 1, as in R
+        ``p.adjust(p, method, n = n_tests)``.
 
     Returns
     -------

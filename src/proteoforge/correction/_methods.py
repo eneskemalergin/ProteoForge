@@ -104,7 +104,8 @@ def fdr_bh(pvalues: npt.NDArray[np.float64], n_tests: int) -> npt.NDArray[np.flo
     pvalues
         Raw p-values.
     n_tests
-        Total number of tests in the correction family.
+        Total number of tests in the correction family. When
+        ``n_tests > len(pvalues)``, missing tests are treated as p = 1.
 
     Returns
     -------
@@ -113,7 +114,9 @@ def fdr_bh(pvalues: npt.NDArray[np.float64], n_tests: int) -> npt.NDArray[np.flo
     """
     m = len(pvalues)
     order = np.argsort(pvalues)[::-1]
-    steps = n_tests / np.arange(n_tests, n_tests - m, -1)
+    # Ranks run over the given p-values only: tests that are not given hold
+    # the largest ranks, as in R p.adjust(p, "BH", n = n_tests).
+    steps = n_tests / np.arange(m, 0, -1)
     q = np.minimum(1.0, np.minimum.accumulate(steps * pvalues[order]))
     result = np.empty_like(pvalues)
     result[order] = q
@@ -129,7 +132,8 @@ def fdr_by(pvalues: npt.NDArray[np.float64], n_tests: int) -> npt.NDArray[np.flo
     pvalues
         Raw p-values.
     n_tests
-        Total number of tests in the correction family.
+        Total number of tests in the correction family. When
+        ``n_tests > len(pvalues)``, missing tests are treated as p = 1.
 
     Returns
     -------
@@ -139,7 +143,8 @@ def fdr_by(pvalues: npt.NDArray[np.float64], n_tests: int) -> npt.NDArray[np.flo
     m = len(pvalues)
     harmonic = np.sum(1.0 / np.arange(1, n_tests + 1))
     order = np.argsort(pvalues)[::-1]
-    steps = n_tests / np.arange(n_tests, n_tests - m, -1) * harmonic
+    # Same ranking as fdr_bh; the harmonic sum runs over the whole family.
+    steps = n_tests / np.arange(m, 0, -1) * harmonic
     q = np.minimum(1.0, np.minimum.accumulate(steps * pvalues[order]))
     result = np.empty_like(pvalues)
     result[order] = q
