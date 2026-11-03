@@ -239,6 +239,57 @@ def test_rlm_downweights_single_outlier() -> None:
     assert rlm_p[0] > ols_p[0]
 
 
+def test_rlm_zero_scale_during_iteration_marks_only_that_design(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A Huber scale reaching zero mid-fit ends one design, not the batch."""
+    from proteoforge.models import _rlm
+    from proteoforge.models._fit_status import (
+        FIT_STATUS_OK,
+        FIT_STATUS_ZERO_ROBUST_SCALE,
+    )
+
+    # Heavy-tailed responses, so the other designs keep iterating.
+    rng = np.random.default_rng(23)
+    reps, k = 6, 4
+    condition_code = np.tile(np.repeat(np.arange(2), reps), k)
+    peptide_code = np.repeat(np.arange(k), 2 * reps)
+    y = rng.standard_t(df=2, size=condition_code.size)
+    design = build_design_stack(_block(condition_code, peptide_code, y))
+    response = np.broadcast_to(y, (k, y.size))
+    others = [0, 2, 3]
+    expected_p, expected_status = RLMModel().fit_pvalues_and_status(
+        design[others], response[others], None, n_interaction=1
+    )
+    assert set(expected_status) == {FIT_STATUS_OK}
+
+    scale_batch = _rlm._huber_scale_batch
+    n_calls = 0
+
+    def scale_batch_zeroing_design_1(
+        residual: np.ndarray, df_resid: np.ndarray, *, nobs: int
+    ) -> np.ndarray:
+        # No input is known to reach a zero scale after the starting fit, so the
+        # first scale update inside the IRLS loop is overwritten for design 1.
+        nonlocal n_calls
+        n_calls += 1
+        scale = scale_batch(residual, df_resid, nobs=nobs)
+        if n_calls == 2:
+            scale[1] = 0.0
+        return scale
+
+    monkeypatch.setattr(_rlm, "_huber_scale_batch", scale_batch_zeroing_design_1)
+    pvalues, status = RLMModel().fit_pvalues_and_status(
+        design, response, None, n_interaction=1
+    )
+
+    assert n_calls > 2
+    assert status[1] == FIT_STATUS_ZERO_ROBUST_SCALE
+    assert np.isnan(pvalues[1])
+    np.testing.assert_array_equal(status[others], expected_status)
+    np.testing.assert_array_equal(pvalues[others], expected_p)
+
+
 def _huber_scale_batch_numpy(
     residual: np.ndarray, df_resid: np.ndarray, *, nobs: int
 ) -> np.ndarray:

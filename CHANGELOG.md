@@ -28,6 +28,7 @@ Clustering runs on every protein in the prepared scope; repository reorganized a
 ### Fixed
 
 - `p_adjust(..., "fdr_bh")` and `p_adjust(..., "BY")` with `n_tests` larger than the number of p-values match R `p.adjust(p, method, n = n_tests)`. They ranked the given p-values as the largest of the family, which returned adjusted values that were too small. Results with the default `n_tests` are unchanged, and so are discordance calls.
+- `run_discordance()` with the RLM model keeps fitting when the Huber scale of one peptide's model reaches zero during iteration. It raised `ValueError` when other models in the same batch were still iterating. That peptide gets `fit_status` `zero_robust_scale`, as it does when the scale is zero at the start. No dataset is known to reach this state.
 - `prepare()` gives bit-identical results for identical input. The per-peptide control mean used a parallel group-by whose summation order changed between runs, which moved normalized intensities and p-values in the last bits (up to about 1e-9 relative on the test datasets).
 - Discordance worker processes now start with one BLAS, OpenMP, numba, and Polars thread each. The limit was previously set inside the workers after NumPy had loaded, so each worker could start one BLAS thread per CPU.
 

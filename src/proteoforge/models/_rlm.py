@@ -501,9 +501,14 @@ def _irls_batch(
         wls_dev[act] = wd
 
         huber_scale[act] = _huber_scale_batch(r, df_resid[act], nobs=n_obs)
-        active[act] &= huber_scale[act] > 0.0
+        kept = huber_scale[act] > 0.0
+        active[act] &= kept
         if not active.any():
             break
+        if not kept.all():
+            # ``weights`` has one row per design that entered this iteration;
+            # keep the rows of the designs whose scale is still positive.
+            weights = weights[kept]
 
         act = active
         dev_curr = _irls_deviance_batch(resid[act], wls_dev[act])
