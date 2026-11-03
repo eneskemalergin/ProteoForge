@@ -18,12 +18,13 @@ Clustering runs on every protein in the prepared scope; repository reorganized a
 
 - `run_cluster()` clusters all proteins in scope, not only those with discordant peptides. `ClusterResult.table` and `ProteoformMappingResult.table` now include `cluster_id` on every peptide; canonical proteins still receive `dpf_id = 0`.
 - `ClusterResult.metadata`: `n_proteins` added; `n_discordant_proteins` counts discordant proteins only.
-- Clustering docs updated for full-scope behavior (`docs/clustering.md`, `docs/discordance.md`, `docs/index.md`, README).
+- README updated for full-scope clustering.
 - Minimum numba is 0.61.2 (0.61.0 does not support NumPy 2.2). All runtime floors are tested in CI.
 - `run_discordance()` with the default RLM model is 33% to 54% faster: the Huber scale update runs in a numba kernel and the weighted least-squares step makes one pass fewer over the design. Discordance calls are unchanged; p-values match the previous implementation to within the IRLS convergence tolerance.
 - `run_cluster()` clusters proteins in-process. A process pool was slower than serial clustering on every tested dataset.
 - `n_jobs=-1` counts only the CPUs the process may use (for example under `taskset` or a SLURM allocation) before taking half, capped at 8.
 - The q-value test compares against a SciPy smoothing-spline oracle instead of skipping.
+- The `profile_aggregation` error message no longer names a version, and this file no longer links to the removed `docs/` pages.
 
 ### Fixed
 
@@ -49,7 +50,7 @@ Correction subpackage (q-value, Hommel) and multiple-testing user documentation.
 - Hommel adjustment via `p_adjust(..., "hommel")`, R `p.adjust` parity including `n_tests` padding
 - `proteoforge.correction` subpackage with `p_adjust`, `p_adjust_by_group`, and `VALID_METHODS` (also exported from `proteoforge`)
 - `correction_within` / `correction_global` config values: `hommel`, `qvalue`
-- [Multiple-testing correction](docs/correction.md); mkdocs nav entries for correction and clustering
+- Multiple-testing correction page in the user docs; mkdocs nav entries for correction and clustering
 
 ### Changed
 
@@ -70,7 +71,7 @@ Module 3 clustering and dPF assignment.
 
 - `run_cluster()`, `assign_proteoforms()`, and `ClusterResult` / `ProteoformMappingResult` for the prepare -> discordance -> cluster -> dPF pipeline
 - Numba clustering geometry under `proteoforge.clustering` (Euclidean pdist, Ward linkage, hybrid outlier cut)
-- [Clustering](docs/clustering.md) user documentation
+- Clustering user documentation
 - `ProteoForgeValidationError` and `ProteoForgeIOError` on the top-level `proteoforge` import
 - `DiscordanceResult.table` contract validation at construction
 
@@ -95,7 +96,7 @@ Module 2 discordance: core WLS and RLM backends with unit-test coverage.
 - `_discordance.py`: shape-group batching, spawn pool parallelism, `fit_status` / `skip_reason_counts`
 - `_progress.py`: shared `WeightedProgress` and `progress_enabled()` for tqdm-backed bars (terminal, notebook, piped/CI-safe)
 - Test coverage: config `from_dict` validation, prepare/provenance failure paths, correction methods, WLS and RLM discordance, fit-status metadata wiring, `load_fixture_bundle`, and `_resolve_n_jobs(-1)`
-- [Discordance](docs/discordance.md) documentation page
+- Discordance documentation page
 
 ### Changed
 
@@ -122,7 +123,7 @@ First release: peptide I/O, validation, and control-relative normalization.
 
 - `Config` with YAML loading; experimental design and sample scope from `conditions`.
 - Long-format peptide I/O (Parquet, CSV, TSV) with column harmonization and lazy parquet scans.
-- `prepare()`, `prepare_from_parquet()`, and `PreparedDataset` long-format handoff ([PreparedDataset](docs/prepared-dataset.md)).
+- `prepare()`, `prepare_from_parquet()`, and `PreparedDataset` long-format handoff, with a `PreparedDataset` documentation page.
 - Control-relative normalization (`intensity_normalized`) via Polars window expressions.
 - Provenance column ingest (`is_real`, `is_complete_missing`, `weight`) for imputation-aware models.
 - Validation: duplicate-key rejection, minimum peptides per protein, scope and design checks.

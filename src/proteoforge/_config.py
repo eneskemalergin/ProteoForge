@@ -241,7 +241,7 @@ class Config:
 
         if "profile_aggregation" in data and data["profile_aggregation"] != "median":
             msg = (
-                "profile_aggregation is not configurable in v0.0.3; "
+                "profile_aggregation is not configurable; "
                 "clustering uses median condition profiles."
             )
             raise ProteoForgeValidationError(msg)

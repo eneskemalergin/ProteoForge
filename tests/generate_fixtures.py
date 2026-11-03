@@ -10,8 +10,9 @@ import polars as pl
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
 
-def main() -> None:
-    FIXTURES.mkdir(parents=True, exist_ok=True)
+def main(fixtures: Path = FIXTURES) -> None:
+    """Write every fixture file into ``fixtures``."""
+    fixtures.mkdir(parents=True, exist_ok=True)
 
     design = pl.DataFrame(
         {
@@ -19,7 +20,7 @@ def main() -> None:
             "condition": ["control", "control", "treated", "treated"],
         }
     )
-    design.write_csv(FIXTURES / "minimal_design.csv")
+    design.write_csv(fixtures / "minimal_design.csv")
 
     config_text = """\
 control_condition: control
@@ -41,7 +42,7 @@ column_map:
   sample_id: sample_id
   intensity: intensity
 """
-    (FIXTURES / "minimal_config.yaml").write_text(config_text, encoding="utf-8")
+    (fixtures / "minimal_config.yaml").write_text(config_text, encoding="utf-8")
 
     rng = np.random.default_rng(42)
     proteins = ["P11111", "P22222"]
@@ -64,7 +65,7 @@ column_map:
                 base += 1.5
 
     peptides_frame = pl.DataFrame(rows)
-    peptides_frame.write_parquet(FIXTURES / "minimal_long.parquet")
+    peptides_frame.write_parquet(fixtures / "minimal_long.parquet")
 
     mapped = peptides_frame.rename(
         {
@@ -74,11 +75,14 @@ column_map:
             "intensity": "quant",
         }
     )
-    mapped.write_csv(FIXTURES / "minimal_mapped.csv")
+    mapped.write_csv(fixtures / "minimal_mapped.csv")
 
-    fasta_path = FIXTURES / "minimal.fasta"
+    fasta_path = fixtures / "minimal.fasta"
     fasta_path.write_text(
-        ">sp|P11111|TEST1\nACDEFGHIK\n>sp|P22222|TEST2\nLMNPQRSTV\n",
+        ">sp|P11111|AAA1_HUMAN Short test protein 1 OS=Homo sapiens OX=9606 "
+        "GN=AAA1 PE=1 SV=1\nACDEFGHIK\n"
+        ">sp|P22222|BBB2_HUMAN Short test protein 2 OS=Homo sapiens OX=9606 "
+        "GN=BBB2 PE=1 SV=1\nLMNPQRSTV\n",
         encoding="utf-8",
     )
 

@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 @dataclass(frozen=True)
 class ProteinProfileBlock:
     """
-    Condition-profile matrix for one discordant protein.
+    Condition-profile matrix for one protein.
 
     Attributes
     ----------
@@ -58,7 +58,7 @@ class ProfileBuilder(Protocol):
         discordance: DiscordanceResult,
     ) -> list[ProteinProfileBlock]:
         """
-        Return profile blocks for proteins with discordant members.
+        Return profile blocks for every protein in the prepared scope.
 
         Parameters
         ----------

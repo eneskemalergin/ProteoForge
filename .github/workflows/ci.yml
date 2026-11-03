@@ -58,7 +58,7 @@ jobs:
       - name: Check public files for workspace references
         # Tracked files must not point at untracked development folders.
         run: |
-          if git grep -nE '(^|[^A-Za-z0-9_.-])(plan|tmp|ref|real|dev)/' -- src tests scripts pyproject.toml README.md; then
+          if git grep -nE '(^|[^A-Za-z0-9_.-])(plan|tmp|ref|real|dev|research)/' -- src tests scripts pyproject.toml README.md; then
             echo "::error::Tracked files reference untracked development folders."
             exit 1
           fi
@@ -237,7 +237,7 @@ jobs:
           sdist = {n.split("/", 1)[-1] for n in tarfile.open(sdists[0]).getnames()}
           for name in ("LICENSE", "README.md", "CHANGELOG.md", "CITATION.cff", "pyproject.toml"):
               assert name in sdist, f"sdist is missing {name}"
-          workspace = ("plan/", "tmp/", "ref/", "data/", ".github/")
+          workspace = ("plan/", "tmp/", "ref/", "data/", "research/", ".github/")
           leaked = sorted(n for n in sdist if n.startswith(workspace))
           assert not leaked, f"sdist contains workspace files {leaked}"
           print(wheels[0].name, len(wheel), "files;", sdists[0].name, len(sdist), "files")

@@ -77,7 +77,6 @@ class PreparedDataset:
 
     Long-format handoff in ``peptides``: one row per
     ``(protein_id, peptide_id, sample_id)`` with ``intensity_normalized``.
-    See ``docs/prepared-dataset.md`` for the full contract.
 
     Attributes
     ----------

@@ -87,7 +87,7 @@ cd ProteoForge
 uv sync
 ```
 
-Clustering and the q-value spline use Numba; the first call compiles the kernels and caches them for later runs.
+Clustering, the RLM scale estimate, the Hommel and q-value corrections, and `proteoforge.intel.parser.fasta` use Numba; the first call compiles the kernels and caches them for later runs.
 
 ## Quick start
 
