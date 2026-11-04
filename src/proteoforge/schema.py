@@ -27,6 +27,13 @@ CUT_METHOD = "cut_method"
 LINKAGE_METHOD = "linkage_method"
 DPF_ID = "dpf_id"
 
+N_PEPTIDES = "n_peptides"
+N_DISCORDANT = "n_discordant"
+N_CLUSTERS = "n_clusters"
+N_DPF = "n_dpf"
+N_SINGLETONS = "n_singletons"
+IS_DIFFERENTIAL = "is_differential"
+
 DESIGN_SAMPLE_ID = "sample_id"
 DESIGN_CONDITION = "condition"
 
@@ -81,6 +88,34 @@ PROTEOFORM_MAPPING_COLUMNS: frozenset[str] = frozenset(
         CLUSTER_ID,
         DPF_ID,
     }
+)
+
+# Every input column the engine reads. Any other input column is an extra one.
+INPUT_PEPTIDE_COLUMNS: frozenset[str] = (
+    CANONICAL_PEPTIDE_COLUMNS_WITH_CONDITION | OPTIONAL_PEPTIDE_COLUMNS
+)
+
+# Fixed columns of the per-peptide and per-protein result tables, in order.
+PEPTIDE_RESULT_COLUMNS: tuple[str, ...] = (
+    PROTEIN_ID,
+    PEPTIDE_ID,
+    RAW_P_VALUE,
+    WITHIN_P_VALUE,
+    ADJUSTED_P_VALUE,
+    IS_DISCORDANT,
+    FIT_STATUS,
+    CLUSTER_ID,
+    DPF_ID,
+)
+
+PROTEIN_RESULT_COLUMNS: tuple[str, ...] = (
+    PROTEIN_ID,
+    N_PEPTIDES,
+    N_DISCORDANT,
+    N_CLUSTERS,
+    N_DPF,
+    N_SINGLETONS,
+    IS_DIFFERENTIAL,
 )
 
 

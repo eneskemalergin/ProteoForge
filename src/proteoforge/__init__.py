@@ -5,7 +5,11 @@ from __future__ import annotations
 from importlib.metadata import PackageNotFoundError, version
 
 from proteoforge._config import Config
-from proteoforge._exceptions import ProteoForgeIOError, ProteoForgeValidationError
+from proteoforge._exceptions import (
+    ProteoForgeIOError,
+    ProteoForgeScopeWarning,
+    ProteoForgeValidationError,
+)
 from proteoforge.cluster import (
     ClusterResult,
     ProteoformMappingResult,
@@ -33,6 +37,7 @@ __all__ = [
     "FixtureBundle",
     "PreparedDataset",
     "ProteoForgeIOError",
+    "ProteoForgeScopeWarning",
     "ProteoForgeValidationError",
     "ProteoformMappingResult",
     "__version__",

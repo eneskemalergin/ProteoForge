@@ -17,3 +17,7 @@ class ProteoForgeIOError(ProteoForgeError):
 
 class ProteoForgeParallelFallbackWarning(UserWarning):
     """Parallel discordance fitting fell back to the serial path."""
+
+
+class ProteoForgeScopeWarning(UserWarning):
+    """Samples, proteins, or input columns were left out of a run."""

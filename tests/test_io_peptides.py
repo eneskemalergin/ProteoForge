@@ -23,6 +23,24 @@ def test_read_generic_parquet(fixtures_dir, minimal_config) -> None:
     assert frame.height == 32
 
 
+def test_read_peptides_keeps_extra_columns(minimal_config, tmp_path) -> None:
+    frame = pl.DataFrame(
+        {
+            "protein_id": ["P1"] * 4,
+            "peptide_id": ["A"] * 4,
+            "sample_id": ["S1", "S2", "S3", "S4"],
+            "intensity": [1.0, 2.0, 3.0, 4.0],
+            "sequence": ["PEPTIDEK"] * 4,
+        }
+    )
+    path = tmp_path / "peptides.parquet"
+    frame.write_parquet(path)
+
+    read = read_peptides(path, minimal_config)
+
+    assert read.equals(frame)
+
+
 def test_read_mapped_csv_via_column_map(fixtures_dir) -> None:
     config = Config.from_yaml_path(fixtures_dir / "minimal_config.yaml")
     column_map = replace(

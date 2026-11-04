@@ -77,13 +77,15 @@ class PreparedDataset:
 
     Long-format handoff in ``peptides``: one row per
     ``(protein_id, peptide_id, sample_id)`` with ``intensity_normalized``.
+    :func:`~proteoforge.prepare.prepare` fills every attribute; the last three
+    are ``None`` only on a dataset built by hand.
 
     Attributes
     ----------
     config
         Frozen configuration used during prepare.
     peptides
-        Long-format normalized table.
+        Long-format normalized table of the proteins that are tested.
     sample_ids
         Sample IDs in condition order.
     condition_levels
@@ -91,7 +93,22 @@ class PreparedDataset:
     protein_index
         Per-row protein ordinal for grouping.
     metadata
-        Run statistics and scope audit fields.
+        Run statistics and scope audit fields: ``samples_used``,
+        ``samples_dropped``, ``n_proteins_dropped``, and
+        ``extra_columns_left_out`` (the reason for every extra input column
+        that is not carried, keyed by column name).
+    dropped_proteins
+        Proteins left out because they have fewer than ``config.min_peptides``
+        peptides: one row per protein with ``protein_id`` and ``n_peptides``,
+        sorted by ``protein_id``. Empty when every protein is tested.
+    carried_peptide_columns
+        Extra input columns with one value per peptide: one row per
+        ``(protein_id, peptide_id)`` in ``peptides``, sorted by that key.
+        Holds the key alone when no column is carried at this level.
+    carried_protein_columns
+        Extra input columns with one value per protein: one row per
+        ``protein_id`` in ``peptides``, sorted. Holds the key alone when no
+        column is carried at this level.
     """
 
     config: Config
@@ -100,6 +117,9 @@ class PreparedDataset:
     condition_levels: tuple[str, ...]
     protein_index: npt.NDArray[np.intp]
     metadata: dict[str, object] = field(default_factory=dict)
+    dropped_proteins: pl.DataFrame | None = None
+    carried_peptide_columns: pl.DataFrame | None = None
+    carried_protein_columns: pl.DataFrame | None = None
 
     @property
     def n_peptides(self) -> int:

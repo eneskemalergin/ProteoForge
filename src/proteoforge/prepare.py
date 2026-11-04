@@ -33,22 +33,72 @@ def prepare(
     Parameters
     ----------
     peptides
-        Long-format peptide intensity table or lazy scan.
+        Long-format peptide intensity table or lazy scan, one row per
+        ``(protein_id, peptide_id, sample_id)``. See Notes for the columns.
     config
         Pipeline configuration including ``control_condition`` and
         ``conditions``.
     provenance
-        Optional provenance masks or weights.
+        Optional provenance masks or weights, joined on the row key.
 
     Returns
     -------
     PreparedDataset
-        Validated, normalized data for downstream modeling.
+        Validated, normalized data for downstream modeling. Proteins that are
+        left out are in ``dropped_proteins``, carried columns in
+        ``carried_peptide_columns`` and ``carried_protein_columns``.
 
     Raises
     ------
     ProteoForgeValidationError
-        If validation or normalization fails.
+        If the input breaks one of the rules under Notes, or normalization
+        fails.
+
+    Warns
+    -----
+    ProteoForgeScopeWarning
+        Once for each kind of input that is left out: samples, proteins, and
+        extra columns.
+
+    Notes
+    -----
+    Columns. Source names are mapped to these through ``config.column_map``.
+
+    - Required: ``protein_id``, ``peptide_id``, and ``sample_id`` (cast to
+      string), and ``intensity`` (cast to float64). Intensities are raw unless
+      ``config.input_is_log2`` is true.
+    - Optional: the boolean masks ``is_real`` and ``is_complete_missing``, or a
+      float ``weight``. ``model="wls"`` needs the two masks or the weight.
+    - A ``condition`` column is ignored. Conditions come from
+      ``config.conditions``.
+    - A protein group such as ``"A0A075B6K5;Q12345"`` is reduced to one
+      accession: the first one with six characters, else the first.
+
+    Rejected with ``ProteoForgeValidationError``:
+
+    - a missing required column, or an empty table;
+    - two rows with the same ``(protein_id, peptide_id, sample_id)``;
+    - a null, NaN, or infinite intensity (impute before calling), and a zero
+      or negative intensity when ``config.input_is_log2`` is false;
+    - a sample in ``config.conditions`` that the table does not hold, fewer
+      than two conditions, or a condition with fewer than two samples;
+    - an extra column with the name of a result column, such as ``dpf_id``;
+    - a table in which no protein has ``config.min_peptides`` peptides.
+
+    Left out, each with one ``ProteoForgeScopeWarning``:
+
+    - samples that are not in ``config.conditions``;
+    - proteins with fewer than ``config.min_peptides`` peptides. They are
+      removed before normalization and are not tested, so they are in no
+      result table and in no correction family;
+    - extra columns with more than one value within a peptide, or of a nested
+      or binary type.
+
+    Carried: every other extra column. A column with one value per protein
+    goes to ``carried_protein_columns``; otherwise a column with one value per
+    peptide goes to ``carried_peptide_columns``. A null counts as a value, so a
+    column that is null on some rows of a peptide and filled on others is left
+    out.
     """
     return validate_and_prepare(
         peptides,
@@ -64,16 +114,18 @@ def prepare_from_parquet(
     provenance: pl.DataFrame | None = None,
 ) -> PreparedDataset:
     """
-    Load a parquet peptide table and return a normalized PreparedDataset.
+    Load a peptide table from a file and return a normalized PreparedDataset.
 
-    Uses a lazy scan with column projection and sample filtering before
-    materialization. Prefer this over ``read_peptides`` + ``prepare`` when
-    starting from a file path.
+    Uses a lazy scan: the columns the engine reads are loaded for the
+    configured samples only, and the extra columns are reduced to one row per
+    peptide while they are read. Prefer this over ``read_peptides`` +
+    ``prepare`` when starting from a file path. The input rules are those of
+    :func:`prepare`.
 
     Parameters
     ----------
     path
-        Parquet file with long-format intensities.
+        Parquet, CSV, or TSV file with long-format intensities.
     config
         Pipeline configuration.
     provenance
@@ -87,13 +139,19 @@ def prepare_from_parquet(
     Raises
     ------
     ProteoForgeIOError
-        If ``path`` is missing or not readable parquet.
+        If ``path`` is missing or has an unsupported extension.
     ProteoForgeValidationError
-        If validation or normalization fails.
+        If the input breaks one of the rules of :func:`prepare`.
+
+    Warns
+    -----
+    ProteoForgeScopeWarning
+        As for :func:`prepare`.
     """
     file_path = Path(path)
     if not file_path.is_file():
         msg = f"Peptide file not found: {file_path}"
         raise ProteoForgeIOError(msg)
-    lf = _scan_peptide_file(file_path, config)
-    return validate_and_prepare(lf, config, provenance=provenance)
+    return validate_and_prepare(
+        _scan_peptide_file(file_path), config, provenance=provenance
+    )

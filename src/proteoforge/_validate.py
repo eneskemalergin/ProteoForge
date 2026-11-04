@@ -6,17 +6,12 @@ import warnings
 from typing import TYPE_CHECKING
 
 import numpy as np
-import numpy.typing as npt
 import polars as pl
 
-from proteoforge._exceptions import ProteoForgeValidationError
+from proteoforge._exceptions import ProteoForgeScopeWarning, ProteoForgeValidationError
 from proteoforge._normalize import normalize_control_relative_long
 from proteoforge.io._design import attach_conditions
-from proteoforge.io._ingest import (
-    materialize_peptide_table,
-    peptide_table_ready,
-    sample_ids_in_frame,
-)
+from proteoforge.io._ingest import ingest_peptides, sample_ids_in_frame
 from proteoforge.io._provenance import attach_provenance
 from proteoforge.schema import (
     CANONICAL_PEPTIDE_COLUMNS_WITH_CONDITION,
@@ -24,8 +19,11 @@ from proteoforge.schema import (
     INTENSITY,
     IS_COMPLETE_MISSING,
     IS_REAL,
+    N_PEPTIDES,
     PEPTIDE_ID,
+    PEPTIDE_RESULT_COLUMNS,
     PROTEIN_ID,
+    PROTEIN_RESULT_COLUMNS,
     SAMPLE_ID,
     WEIGHT,
 )
@@ -35,6 +33,14 @@ if TYPE_CHECKING:
     from proteoforge._config import Config
 
 PRIMARY_KEY = (PROTEIN_ID, PEPTIDE_ID, SAMPLE_ID)
+PEPTIDE_KEY = (PROTEIN_ID, PEPTIDE_ID)
+
+_RESULT_COLUMN_NAMES = frozenset(PEPTIDE_RESULT_COLUMNS) | frozenset(
+    PROTEIN_RESULT_COLUMNS
+)
+_LEFT_OUT_TYPE = "nested or binary type"
+_LEFT_OUT_VARIES = "more than one value within a peptide"
+_PREVIEW = 8
 
 
 def validate_and_prepare(
@@ -47,8 +53,8 @@ def validate_and_prepare(
     Validate inputs, normalize intensities, and build a PreparedDataset.
 
     The experimental design and sample scope come from ``config.conditions``.
-    Peptide rows are filtered to configured samples; extra samples present in
-    the table are dropped with a warning.
+    The input rules, and what is rejected, left out, or carried, are listed in
+    :func:`proteoforge.prepare.prepare`.
 
     Parameters
     ----------
@@ -68,19 +74,16 @@ def validate_and_prepare(
     Raises
     ------
     ProteoForgeValidationError
-        If any data contract check fails.
+        If the input breaks one of the rules.
+
+    Warns
+    -----
+    ProteoForgeScopeWarning
+        When samples, proteins, or extra columns are left out.
     """
-    lazy_input = isinstance(peptides, pl.LazyFrame)
-    samples_dropped_at_ingest: tuple[str, ...] = ()
-    if lazy_input:
-        frame, samples_dropped_at_ingest = materialize_peptide_table(peptides, config)
-        scope_prefiltered = True
-    elif isinstance(peptides, pl.DataFrame) and peptide_table_ready(peptides, config):
-        frame = peptides
-        scope_prefiltered = True
-    else:
-        frame, samples_dropped_at_ingest = materialize_peptide_table(peptides, config)
-        scope_prefiltered = False
+    ingested = ingest_peptides(peptides, config)
+    _reject_result_column_names(ingested.extra_columns)
+    frame = ingested.frame
 
     design = config.to_design_table()
     data_samples = sample_ids_in_frame(frame)
@@ -89,8 +92,8 @@ def validate_and_prepare(
         config,
         design,
         data_samples=data_samples,
-        scope_prefiltered=scope_prefiltered,
-        samples_dropped_at_ingest=samples_dropped_at_ingest,
+        scope_prefiltered=ingested.scope_prefiltered,
+        samples_dropped_at_ingest=ingested.samples_dropped_at_ingest,
     )
 
     if CONDITION in frame.columns:
@@ -102,7 +105,23 @@ def validate_and_prepare(
 
     frame = _select_peptide_columns(frame)
     _validate_structure(frame, design, config, peptide_samples=data_samples)
-    _validate_peptide_coverage(frame, config.min_peptides)
+
+    frame, dropped_proteins = _drop_small_proteins(frame, config.min_peptides)
+    peptide_keys = frame.select(PEPTIDE_KEY).unique().sort(PEPTIDE_KEY)
+    n_proteins = peptide_keys.get_column(PROTEIN_ID).n_unique()
+    if not dropped_proteins.is_empty():
+        _warn_scope(
+            f"Dropped {dropped_proteins.height} protein(s) with fewer than "
+            f"{config.min_peptides} peptides; {n_proteins} protein(s) remain. "
+            f"Examples: {_preview(dropped_proteins.get_column(PROTEIN_ID).to_list())}. "
+            "PreparedDataset.dropped_proteins lists all of them."
+        )
+
+    carried_peptides, carried_proteins, left_out = _carry_extra_columns(
+        ingested.extras, ingested.extra_columns, peptide_keys
+    )
+    if left_out:
+        _warn_scope(_left_out_message(left_out))
 
     sample_ids = _ordered_samples(design, config.condition_levels)
     control_samples = design.condition_to_samples[config.control_condition]
@@ -114,12 +133,13 @@ def validate_and_prepare(
 
     protein_ids = frame.get_column(PROTEIN_ID).to_numpy().astype(np.str_)
     _, protein_index = np.unique(protein_ids, return_inverse=True)
-    unique_pairs = frame.select([PROTEIN_ID, PEPTIDE_ID]).n_unique()
 
     metadata: dict[str, object] = {
-        "n_proteins": int(np.unique(protein_ids).size),
-        "n_peptides": int(unique_pairs),
+        "n_proteins": int(n_proteins),
+        "n_peptides": int(peptide_keys.height),
         "n_samples": len(sample_ids),
+        "n_proteins_dropped": int(dropped_proteins.height),
+        "extra_columns_left_out": left_out,
         "nan_fraction": float(frame.select(pl.col(INTENSITY).is_nan().mean()).item()),
         "control_condition": config.control_condition,
         "conditions_used": config.condition_levels,
@@ -133,7 +153,31 @@ def validate_and_prepare(
         condition_levels=config.condition_levels,
         protein_index=protein_index.astype(np.intp),
         metadata=metadata,
+        dropped_proteins=dropped_proteins,
+        carried_peptide_columns=carried_peptides,
+        carried_protein_columns=carried_proteins,
     )
+
+
+def _warn_scope(message: str) -> None:
+    # Called from validate_and_prepare, which prepare() and prepare_from_parquet()
+    # call: level 4 is the line that called one of those two.
+    warnings.warn(message, ProteoForgeScopeWarning, stacklevel=4)
+
+
+def _preview(values: list[str]) -> str:
+    suffix = ", ..." if len(values) > _PREVIEW else ""
+    return f"[{', '.join(repr(value) for value in values[:_PREVIEW])}{suffix}]"
+
+
+def _reject_result_column_names(extra_columns: tuple[str, ...]) -> None:
+    clashes = [name for name in extra_columns if name in _RESULT_COLUMN_NAMES]
+    if clashes:
+        msg = (
+            f"Input column(s) {clashes} have the name of a result column. "
+            "Rename or remove them before prepare()."
+        )
+        raise ProteoForgeValidationError(msg)
 
 
 def _apply_config_scope(
@@ -163,12 +207,14 @@ def _apply_config_scope(
     if dropped_samples:
         preview = dropped_samples[:8]
         suffix = "..." if len(dropped_samples) > 8 else ""
+        # Same call depth as _warn_scope: the caller of prepare().
         warnings.warn(
             f"Dropping {len(dropped_samples)} sample(s) not listed in "
             f"config.conditions: {preview}{suffix}. "
             f"Using conditions {list(config.condition_levels)} "
             f"({len(selected)} samples).",
-            stacklevel=2,
+            ProteoForgeScopeWarning,
+            stacklevel=4,
         )
 
     if missing_samples:
@@ -257,23 +303,17 @@ def _validate_structure(
         msg = f"Column '{INTENSITY}' must be numeric."
         raise ProteoForgeValidationError(msg)
 
-    non_finite = frame.filter(
-        pl.col(INTENSITY).is_nan() | pl.col(INTENSITY).is_infinite()
+    unusable = frame.filter(
+        pl.col(INTENSITY).is_null()
+        | pl.col(INTENSITY).is_nan()
+        | pl.col(INTENSITY).is_infinite()
     ).height
-    if non_finite > 0:
+    if unusable > 0:
         msg = (
-            f"Column '{INTENSITY}' contains {non_finite} non-finite value(s). "
+            f"Column '{INTENSITY}' contains {unusable} null or non-finite value(s). "
             "Impute missing values before running ProteoForge."
         )
         raise ProteoForgeValidationError(msg)
-
-    nan_count = frame.get_column(INTENSITY).null_count()
-    if nan_count > 0:
-        warnings.warn(
-            f"Peptide intensities contain {nan_count} null value(s). "
-            "ProteoForge expects imputed data.",
-            stacklevel=2,
-        )
 
     if config.model == "wls" and _provenance_columns_missing(frame):
         msg = (
@@ -291,27 +331,8 @@ def _provenance_columns_missing(frame: pl.DataFrame) -> bool:
     return not has_weight and not has_both_masks
 
 
-def _validate_peptide_coverage(frame: pl.DataFrame, min_peptides: int) -> None:
-    """Check min peptides per protein and reject all-NaN peptide rows (long table)."""
-    pairs = frame.select([PROTEIN_ID, PEPTIDE_ID]).unique()
-    _validate_min_peptides(
-        pairs.get_column(PROTEIN_ID).to_numpy().astype(np.str_),
-        pairs.get_column(PEPTIDE_ID).to_numpy().astype(np.str_),
-        min_peptides,
-    )
-
-    all_nan = (
-        frame.group_by([PROTEIN_ID, PEPTIDE_ID])
-        .agg(pl.col(INTENSITY).is_nan().all().alias("_all_nan"))
-        .filter(pl.col("_all_nan"))
-    )
-    if all_nan.height > 0:
-        msg = "At least one peptide has all-NaN intensities."
-        raise ProteoForgeValidationError(msg)
-
-
 def _select_peptide_columns(frame: pl.DataFrame) -> pl.DataFrame:
-    """Keep only columns needed for validation and normalization."""
+    """Order the columns used for validation and normalization."""
     columns = [PROTEIN_ID, PEPTIDE_ID, SAMPLE_ID, INTENSITY, CONDITION]
     for optional in (IS_REAL, IS_COMPLETE_MISSING, WEIGHT):
         if optional in frame.columns:
@@ -319,38 +340,159 @@ def _select_peptide_columns(frame: pl.DataFrame) -> pl.DataFrame:
     return frame.select(columns)
 
 
-def _validate_min_peptides(
-    protein_ids: npt.NDArray[np.str_],
-    peptide_ids: npt.NDArray[np.str_],
+def _drop_small_proteins(
+    frame: pl.DataFrame,
     min_peptides: int,
-) -> None:
-    """Check each protein has enough unique peptides."""
-    if protein_ids.size == 0:
-        return
+) -> tuple[pl.DataFrame, pl.DataFrame]:
+    """
+    Remove proteins with fewer than ``min_peptides`` peptides.
 
-    pair_dtype = np.dtype(
-        [("protein", protein_ids.dtype, ()), ("peptide", peptide_ids.dtype, ())]
+    Returns the remaining rows in their input order, and one row per removed
+    protein (``protein_id``, ``n_peptides``) sorted by ``protein_id``.
+
+    Raises
+    ------
+    ProteoForgeValidationError
+        If no protein has ``min_peptides`` peptides.
+    """
+    counts = (
+        frame.select(PEPTIDE_KEY)
+        .unique()
+        .group_by(PROTEIN_ID)
+        .len(name=N_PEPTIDES)
+        .with_columns(pl.col(N_PEPTIDES).cast(pl.Int64))
+        .sort(PROTEIN_ID)
     )
-    pairs = np.empty(protein_ids.size, dtype=pair_dtype)
-    pairs["protein"] = protein_ids
-    pairs["peptide"] = peptide_ids
-    unique_pairs = np.unique(pairs)
-    unique_proteins, counts = np.unique(unique_pairs["protein"], return_counts=True)
+    dropped = counts.filter(pl.col(N_PEPTIDES) < min_peptides)
+    if dropped.is_empty():
+        return frame, dropped
+    if dropped.height == counts.height:
+        msg = (
+            f"No protein has at least {min_peptides} peptides: all "
+            f"{counts.height} protein(s) in the table have fewer. "
+            "Lower min_peptides or add peptides."
+        )
+        raise ProteoForgeValidationError(msg)
+    dropped_ids = dropped.get_column(PROTEIN_ID).to_list()
+    return frame.filter(~pl.col(PROTEIN_ID).is_in(dropped_ids)), dropped
 
-    too_few_mask = counts < min_peptides
-    if not np.any(too_few_mask):
-        return
 
-    offenders = sorted(
-        zip(unique_proteins[too_few_mask], counts[too_few_mask], strict=True),
-        key=lambda entry: entry[1],
-    )[:5]
-    msg = (
-        f"{int(too_few_mask.sum())} protein(s) have fewer than "
-        f"{min_peptides} peptides. Examples: {offenders}. "
-        "Increase coverage or lower min_peptides."
+def _carry_extra_columns(
+    extras: pl.LazyFrame | None,
+    extra_columns: tuple[str, ...],
+    peptide_keys: pl.DataFrame,
+) -> tuple[pl.DataFrame, pl.DataFrame, dict[str, str]]:
+    """
+    Place each extra column at the grain where it has one value.
+
+    A column with one value per protein goes to the protein table, a column
+    with one value per peptide to the peptide table. A null counts as a value:
+    a column that is null on some rows of a peptide and filled on others has
+    two values there. Filling the gap would invent data.
+
+    Parameters
+    ----------
+    extras
+        Lazy table with the peptide key and the extra columns, or ``None``.
+    extra_columns
+        Extra column names in input order.
+    peptide_keys
+        One row per kept ``(protein_id, peptide_id)``, sorted.
+
+    Returns
+    -------
+    peptide_table
+        ``peptide_keys`` plus the peptide-level columns, sorted by key.
+    protein_table
+        One row per kept protein plus the protein-level columns, sorted.
+    left_out
+        Reason for every column that is not carried, keyed by column name.
+    """
+    protein_keys = peptide_keys.select(PROTEIN_ID).unique().sort(PROTEIN_ID)
+    left_out: dict[str, str] = {}
+    if extras is None:
+        return peptide_keys, protein_keys, left_out
+
+    schema = extras.collect_schema()
+    candidates: list[str] = []
+    for name in extra_columns:
+        dtype = schema[name]
+        if dtype.is_nested() or dtype in (pl.Binary, pl.Object):
+            left_out[name] = _LEFT_OUT_TYPE
+        else:
+            candidates.append(name)
+    if not candidates:
+        return peptide_keys, protein_keys, left_out
+
+    # Positional aliases cannot collide with a user's column name.
+    values = [f"__value_{i}" for i in range(len(candidates))]
+    counts = [f"__n_unique_{i}" for i in range(len(candidates))]
+    per_peptide = (
+        extras.group_by(PEPTIDE_KEY)
+        .agg(
+            [
+                pl.col(c).first().alias(v)
+                for c, v in zip(candidates, values, strict=True)
+            ]
+            + [
+                pl.col(c).n_unique().alias(n)
+                for c, n in zip(candidates, counts, strict=True)
+            ]
+        )
+        .collect()
     )
-    raise ProteoForgeValidationError(msg)
+    per_peptide = peptide_keys.join(
+        per_peptide, on=PEPTIDE_KEY, how="left", validate="1:1"
+    ).sort(PEPTIDE_KEY)
+
+    one_per_peptide = per_peptide.select(
+        [(pl.col(n).max() == 1).alias(n) for n in counts]
+    ).row(0)
+    peptide_level = [
+        (c, v)
+        for c, v, single in zip(candidates, values, one_per_peptide, strict=True)
+        if single
+    ]
+    for name, single in zip(candidates, one_per_peptide, strict=True):
+        if not single:
+            left_out[name] = _LEFT_OUT_VARIES
+    if not peptide_level:
+        return peptide_keys, protein_keys, left_out
+
+    per_protein = per_peptide.group_by(PROTEIN_ID).agg(
+        [pl.col(v).first().alias(v) for _, v in peptide_level]
+        + [pl.col(v).n_unique().alias(f"{v}_n") for _, v in peptide_level]
+    )
+    one_per_protein = per_protein.select(
+        [(pl.col(f"{v}_n").max() == 1).alias(v) for _, v in peptide_level]
+    ).row(0)
+    in_protein_table = {
+        v
+        for (_, v), single in zip(peptide_level, one_per_protein, strict=True)
+        if single
+    }
+
+    peptide_table = per_peptide.select(
+        *PEPTIDE_KEY,
+        *(pl.col(v).alias(c) for c, v in peptide_level if v not in in_protein_table),
+    )
+    protein_table = per_protein.select(
+        PROTEIN_ID,
+        *(pl.col(v).alias(c) for c, v in peptide_level if v in in_protein_table),
+    ).sort(PROTEIN_ID)
+    return peptide_table, protein_table, left_out
+
+
+def _left_out_message(left_out: dict[str, str]) -> str:
+    parts = []
+    for reason in (_LEFT_OUT_VARIES, _LEFT_OUT_TYPE):
+        names = [name for name, why in left_out.items() if why == reason]
+        if names:
+            parts.append(f"{_preview(names)} ({reason})")
+    return (
+        f"{len(left_out)} input column(s) are not carried into the results: "
+        f"{'; '.join(parts)}."
+    )
 
 
 def _ordered_samples(

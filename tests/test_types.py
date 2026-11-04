@@ -37,3 +37,6 @@ def test_prepared_dataset_properties() -> None:
     assert dataset.n_samples == 4
     assert dataset.n_proteins == 1
     assert dataset.intensity_normalized.shape == (4,)
+    assert dataset.dropped_proteins is None
+    assert dataset.carried_peptide_columns is None
+    assert dataset.carried_protein_columns is None

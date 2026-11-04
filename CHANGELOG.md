@@ -13,9 +13,13 @@ Clustering runs on every protein in the prepared scope; repository reorganized a
 - `CITATION.cff` and a README citation for the article in the *Journal of Proteome Research* (2026, doi:10.1021/acs.jproteome.5c01235)
 - README rewritten and fact-checked against the code: light and dark header (outlined Inter wordmark), the four method stages from the article, what "imputation-aware" means for RLM and WLS, verified install and quick-start steps, and links to the analysis repository and its Zenodo snapshot
 - CI with Python 3.12 on Linux (x64, arm64) and macOS (arm64), Python 3.13 and 3.14 on Linux x64, plus coverage, dependency-floor, packaging, and runtime-audit jobs; runs on `main` and `dev`
+- `prepare()` carries extra input columns. A column with one value per protein goes to `PreparedDataset.carried_protein_columns`, and a column with one value per peptide goes to `PreparedDataset.carried_peptide_columns`. A column that varies within a peptide, or has a nested or binary type, is left out, named in a warning, and recorded in `metadata["extra_columns_left_out"]`. An extra column with the name of a result column, such as `dpf_id`, is rejected. `read_peptides()` returns every column of the file.
+- `ProteoForgeScopeWarning`, the category of every warning about samples, proteins, or input columns that are left out of a run.
 
 ### Changed
 
+- `prepare()` drops proteins with fewer than `min_peptides` peptides and reports them. It rejected the whole table when one protein was too small. The dropped proteins are listed in `PreparedDataset.dropped_proteins` with their peptide counts; they are removed before normalization and are in no result table and no correction family. A table in which no protein has `min_peptides` peptides is still rejected. The default `min_peptides = 4` is unchanged.
+- `prepare()` rejects null intensities with `ProteoForgeValidationError`. It warned, and `run_discordance()` then failed.
 - `run_cluster()` clusters all proteins in scope, not only those with discordant peptides. `ClusterResult.table` and `ProteoformMappingResult.table` now include `cluster_id` on every peptide; canonical proteins still receive `dpf_id = 0`.
 - `ClusterResult.metadata`: `n_proteins` added; `n_discordant_proteins` counts discordant proteins only.
 - README updated for full-scope clustering.
@@ -28,6 +32,7 @@ Clustering runs on every protein in the prepared scope; repository reorganized a
 
 ### Fixed
 
+- `prepare()` raises `ProteoForgeValidationError` and names the column when a required column is missing. It raised a Polars `ColumnNotFoundError`.
 - `p_adjust(..., "fdr_bh")` and `p_adjust(..., "BY")` with `n_tests` larger than the number of p-values match R `p.adjust(p, method, n = n_tests)`. They ranked the given p-values as the largest of the family, which returned adjusted values that were too small. Results with the default `n_tests` are unchanged, and so are discordance calls.
 - `run_discordance()` with the RLM model keeps fitting when the Huber scale of one peptide's model reaches zero during iteration. It raised `ValueError` when other models in the same batch were still iterating. That peptide gets `fit_status` `zero_robust_scale`, as it does when the scale is zero at the start. No dataset is known to reach this state.
 - `prepare()` gives bit-identical results for identical input. The per-peptide control mean used a parallel group-by whose summation order changed between runs, which moved normalized intensities and p-values in the last bits (up to about 1e-9 relative on the test datasets).

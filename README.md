@@ -125,9 +125,11 @@ correction_within: bonferroni
 correction_global: fdr_bh
 ```
 
-The peptide table is in long format, one row per peptide and sample, with columns for protein, peptide, sample, and intensity; `Config.column_map` maps your column names onto these. Each condition needs at least two samples, and every protein needs at least `min_peptides` peptides (default 4); `prepare()` rejects a table that breaks either rule and names the offending proteins, so filter low-coverage proteins beforehand.
+The peptide table is in long format, one row per peptide and sample, with columns for protein, peptide, sample, and intensity; `Config.column_map` maps your column names onto these. Intensities must be imputed: `prepare()` rejects a null, NaN, or infinite value. Each condition needs at least two samples.
 
-For tables already in memory, use `prepare(frame, config)` with a Polars `DataFrame` or `LazyFrame`. For files, `prepare_from_parquet()` is the better choice: it scans lazily, reads only the needed columns, and filters to the configured samples before loading. To inspect the harmonized input without normalizing it, use `read_peptides(path, config)`.
+`prepare()` leaves out, with a warning, the samples that are not in the config and the proteins with fewer than `min_peptides` peptides (default 4). `dataset.dropped_proteins` lists those proteins with their peptide counts. Every other column of the table is carried: a column with one value per protein goes to `dataset.carried_protein_columns`, and a column with one value per peptide, such as a sequence or a start position, goes to `dataset.carried_peptide_columns`. A column that varies between the samples of a peptide is left out and named in a warning. `help(proteoforge.prepare)` lists every rule.
+
+For tables already in memory, use `prepare(frame, config)` with a Polars `DataFrame` or `LazyFrame`. For files, `prepare_from_parquet()` is the better choice: it scans lazily, loads the columns the engine reads for the configured samples only, and reduces the extra columns to one row per peptide while it reads them. To inspect the harmonized input without normalizing it, use `read_peptides(path, config)`.
 
 ## Documentation
 

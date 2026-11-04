@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import numpy as np
 import polars as pl
+import pytest
 
 from proteoforge import (
     Config,
+    ProteoForgeScopeWarning,
     assign_proteoforms,
     prepare,
     run_cluster,
@@ -127,6 +129,37 @@ def test_pipeline_with_no_discordant_peptides() -> None:
     assert cluster.table.height == prepared.n_peptides
     assert mapping.table.get_column(DPF_ID).unique().to_list() == [0]
     assert mapping.table.get_column(CLUSTER_ID).null_count() == 0
+
+
+def test_pipeline_leaves_out_protein_below_min_peptides() -> None:
+    """A protein under min_peptides changes no table and no adjusted p-value."""
+    tested = _discordant_frame()
+    small = tested.filter(
+        (pl.col("protein_id") == "P2") & pl.col("peptide_id").is_in(["PEP0", "PEP1"])
+    ).with_columns(pl.lit("P0").alias("protein_id"))
+    config = Config(
+        control_condition="control",
+        conditions=CONDITIONS,
+        input_is_log2=True,
+        fdr=0.05,
+        n_jobs=1,
+    )
+
+    def run(frame: pl.DataFrame) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
+        prepared = prepare(frame, config)
+        discordance = run_discordance(prepared)
+        clusters = run_cluster(prepared, discordance)
+        mapping = assign_proteoforms(prepared, discordance, clusters)
+        return discordance.table, clusters.table, mapping.table
+
+    expected = run(tested)
+    with pytest.warns(ProteoForgeScopeWarning, match="Dropped 1 protein"):
+        got = run(pl.concat([small, tested]))
+
+    assert expected[0].get_column(IS_DISCORDANT).any()
+    for table, reference in zip(got, expected, strict=True):
+        assert table.get_column(PROTEIN_ID).unique().sort().to_list() == ["P1", "P2"]
+        assert table.equals(reference)
 
 
 def test_pipeline_output_is_identical_across_runs_and_workers() -> None:

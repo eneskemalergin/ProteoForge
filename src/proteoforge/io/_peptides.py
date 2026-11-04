@@ -24,7 +24,9 @@ def read_peptides(
 
     Expects a long table with columns mappable to ``protein_id``, ``peptide_id``,
     ``sample_id``, and ``intensity`` via ``config.column_map``. Supported file
-    types: Parquet, CSV, TSV.
+    types: Parquet, CSV, TSV. Every column of the file is read, so
+    :func:`~proteoforge.prepare.prepare` can carry the extra ones; rows are
+    restricted to the samples in ``config.conditions``.
 
     Parameters
     ----------
@@ -36,7 +38,8 @@ def read_peptides(
     Returns
     -------
     polars.DataFrame
-        Harmonized long-format peptide table with canonical input columns.
+        Harmonized long-format peptide table: the mapped columns under their
+        canonical names, then every other column of the file unchanged.
 
     Raises
     ------
@@ -50,7 +53,7 @@ def read_peptides(
         msg = f"Peptide file not found: {file_path}"
         raise ProteoForgeIOError(msg)
 
-    return materialize_peptide_table(_scan_peptide_file(file_path, config), config)[0]
+    return materialize_peptide_table(_scan_peptide_file(file_path), config)[0]
 
 
 def peptides_from_frame(frame: pl.DataFrame, config: Config) -> pl.DataFrame:
@@ -80,25 +83,9 @@ def peptides_from_frame(frame: pl.DataFrame, config: Config) -> pl.DataFrame:
     return materialize_peptide_table(frame, config)[0]
 
 
-def _input_source_columns(config: Config, available: set[str]) -> list[str]:
-    """Return source file columns required for the pipeline."""
-    column_map = config.column_map
-    sources = (
-        column_map.protein_id,
-        column_map.peptide_id,
-        column_map.sample_id,
-        column_map.intensity,
-        column_map.condition,
-        column_map.is_real,
-        column_map.is_complete_missing,
-        column_map.weight,
-    )
-    return [source for source in sources if source in available]
-
-
-def _scan_peptide_file(path: Path, config: Config) -> pl.LazyFrame:
+def _scan_peptide_file(path: Path) -> pl.LazyFrame:
     """
-    Lazy-scan a peptide file with column projection from ``config.column_map``.
+    Lazy-scan a peptide file. No column is read until the scan is collected.
 
     Raises
     ------
@@ -107,20 +94,10 @@ def _scan_peptide_file(path: Path, config: Config) -> pl.LazyFrame:
     """
     suffix = path.suffix.lower()
     if suffix == ".parquet":
-        lf = pl.scan_parquet(path)
-    elif suffix in {".csv"}:
-        lf = pl.scan_csv(path)
-    elif suffix in {".tsv", ".txt"}:
-        lf = pl.scan_csv(path, separator="\t")
-    else:
-        msg = (
-            f"Unsupported peptide file extension '{suffix}'. "
-            "Use .parquet, .csv, or .tsv."
-        )
-        raise ProteoForgeIOError(msg)
-
-    available = set(lf.collect_schema().names())
-    columns = _input_source_columns(config, available)
-    if columns:
-        lf = lf.select(columns)
-    return lf
+        return pl.scan_parquet(path)
+    if suffix in {".csv"}:
+        return pl.scan_csv(path)
+    if suffix in {".tsv", ".txt"}:
+        return pl.scan_csv(path, separator="\t")
+    msg = f"Unsupported peptide file extension '{suffix}'. Use .parquet, .csv, or .tsv."
+    raise ProteoForgeIOError(msg)
