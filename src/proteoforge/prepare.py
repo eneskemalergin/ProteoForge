@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from proteoforge._exceptions import ProteoForgeIOError
 from proteoforge._validate import validate_and_prepare
-from proteoforge.io._peptides import _scan_peptide_file
+from proteoforge.io._peptides import _scan_peptide_file, file_sha256
 
 if TYPE_CHECKING:
     import polars as pl
@@ -134,7 +135,9 @@ def prepare_from_parquet(
     Returns
     -------
     PreparedDataset
-        Validated, normalized data for downstream modeling.
+        Validated, normalized data for downstream modeling. Its ``metadata``
+        records the file under ``input_file`` (the name, without its folder)
+        and ``input_sha256``.
 
     Raises
     ------
@@ -152,6 +155,8 @@ def prepare_from_parquet(
     if not file_path.is_file():
         msg = f"Peptide file not found: {file_path}"
         raise ProteoForgeIOError(msg)
-    return validate_and_prepare(
+    dataset = validate_and_prepare(
         _scan_peptide_file(file_path), config, provenance=provenance
     )
+    source = {"input_file": file_path.name, "input_sha256": file_sha256(file_path)}
+    return replace(dataset, metadata={**dataset.metadata, **source})

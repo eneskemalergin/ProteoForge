@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    import polars as pl
+import polars as pl
 
 PROTEIN_ID = "protein_id"
 PEPTIDE_ID = "peptide_id"
@@ -95,28 +92,42 @@ INPUT_PEPTIDE_COLUMNS: frozenset[str] = (
     CANONICAL_PEPTIDE_COLUMNS_WITH_CONDITION | OPTIONAL_PEPTIDE_COLUMNS
 )
 
-# Fixed columns of the per-peptide and per-protein result tables, in order.
-PEPTIDE_RESULT_COLUMNS: tuple[str, ...] = (
-    PROTEIN_ID,
-    PEPTIDE_ID,
-    RAW_P_VALUE,
-    WITHIN_P_VALUE,
-    ADJUSTED_P_VALUE,
-    IS_DISCORDANT,
-    FIT_STATUS,
-    CLUSTER_ID,
-    DPF_ID,
+# Fixed columns of the per-peptide and per-protein result tables, in order,
+# with their dtypes. The tables are sorted by their key: (protein_id,
+# peptide_id) and protein_id. Carried input columns follow the fixed ones and
+# keep their input dtype.
+PEPTIDE_RESULT_SCHEMA: pl.Schema = pl.Schema(
+    {
+        PROTEIN_ID: pl.String(),
+        PEPTIDE_ID: pl.String(),
+        RAW_P_VALUE: pl.Float64(),
+        WITHIN_P_VALUE: pl.Float64(),
+        ADJUSTED_P_VALUE: pl.Float64(),
+        IS_DISCORDANT: pl.Boolean(),
+        FIT_STATUS: pl.String(),
+        CLUSTER_ID: pl.Int64(),
+        DPF_ID: pl.Int64(),
+    }
 )
 
-PROTEIN_RESULT_COLUMNS: tuple[str, ...] = (
-    PROTEIN_ID,
-    N_PEPTIDES,
-    N_DISCORDANT,
-    N_CLUSTERS,
-    N_DPF,
-    N_SINGLETONS,
-    IS_DIFFERENTIAL,
+PROTEIN_RESULT_SCHEMA: pl.Schema = pl.Schema(
+    {
+        PROTEIN_ID: pl.String(),
+        N_PEPTIDES: pl.Int64(),
+        N_DISCORDANT: pl.Int64(),
+        N_CLUSTERS: pl.Int64(),
+        N_DPF: pl.Int64(),
+        N_SINGLETONS: pl.Int64(),
+        IS_DIFFERENTIAL: pl.Boolean(),
+    }
 )
+
+PEPTIDE_RESULT_COLUMNS: tuple[str, ...] = tuple(PEPTIDE_RESULT_SCHEMA.names())
+PROTEIN_RESULT_COLUMNS: tuple[str, ...] = tuple(PROTEIN_RESULT_SCHEMA.names())
+
+# Version of the results folder layout. It rises only when a file, column, or
+# run.json key is removed or changes meaning; additions keep it.
+RESULTS_FORMAT_VERSION = 1
 
 
 def validate_discordance_result_table(table: pl.DataFrame) -> None:

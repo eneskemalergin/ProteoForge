@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import warnings
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -81,6 +82,12 @@ def peptides_from_frame(frame: pl.DataFrame, config: Config) -> pl.DataFrame:
         stacklevel=2,
     )
     return materialize_peptide_table(frame, config)[0]
+
+
+def file_sha256(path: Path) -> str:
+    """Return the sha256 hex digest of a file, read in blocks."""
+    with path.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
 def _scan_peptide_file(path: Path) -> pl.LazyFrame:

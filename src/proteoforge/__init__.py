@@ -10,6 +10,7 @@ from proteoforge._exceptions import (
     ProteoForgeScopeWarning,
     ProteoForgeValidationError,
 )
+from proteoforge._results import save_results
 from proteoforge.cluster import (
     ClusterResult,
     ProteoformMappingResult,
@@ -49,5 +50,6 @@ __all__ = [
     "prepare_from_parquet",
     "run_cluster",
     "run_discordance",
+    "save_results",
     "validate_and_prepare",
 ]

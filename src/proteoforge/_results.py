@@ -1,0 +1,342 @@
+"""Results folder: per-peptide and per-protein tables, config, and run record."""
+
+from __future__ import annotations
+
+import json
+import platform
+import tempfile
+from datetime import UTC, datetime
+from importlib.metadata import version
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+import numpy as np
+import polars as pl
+
+from proteoforge._exceptions import ProteoForgeIOError, ProteoForgeValidationError
+from proteoforge.schema import (
+    CLUSTER_ID,
+    DPF_ID,
+    FIT_STATUS,
+    IS_DIFFERENTIAL,
+    IS_DISCORDANT,
+    N_CLUSTERS,
+    N_DISCORDANT,
+    N_DPF,
+    N_PEPTIDES,
+    N_SINGLETONS,
+    PEPTIDE_ID,
+    PEPTIDE_RESULT_COLUMNS,
+    PEPTIDE_RESULT_SCHEMA,
+    PROTEIN_ID,
+    PROTEIN_RESULT_COLUMNS,
+    PROTEIN_RESULT_SCHEMA,
+    RESULTS_FORMAT_VERSION,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from proteoforge._config import Config
+    from proteoforge.types import (
+        ClusterResult,
+        DiscordanceResult,
+        PreparedDataset,
+        ProteoformMappingResult,
+    )
+
+PEPTIDES_PARQUET = "peptides.parquet"
+PEPTIDES_TSV = "peptides.tsv"
+PROTEINS_PARQUET = "proteins.parquet"
+PROTEINS_TSV = "proteins.tsv"
+CONFIG_YAML = "config.yaml"
+RUN_JSON = "run.json"
+
+_PEPTIDE_KEY = (PROTEIN_ID, PEPTIDE_ID)
+
+
+def save_results(
+    out_dir: str | Path,
+    dataset: PreparedDataset,
+    discordance: DiscordanceResult,
+    clusters: ClusterResult,
+    mapping: ProteoformMappingResult,
+    *,
+    overwrite: bool = False,
+) -> Path:
+    """
+    Write the results of one run to a folder.
+
+    The folder holds six files:
+
+    - ``peptides.parquet`` and ``peptides.tsv``: one row per tested peptide,
+      sorted by ``(protein_id, peptide_id)``, with ``protein_id``,
+      ``peptide_id``, ``raw_p_value``, ``within_p_value``,
+      ``adjusted_p_value``, ``is_discordant``, ``fit_status``, ``cluster_id``,
+      and ``dpf_id``, then the carried per-peptide input columns.
+    - ``proteins.parquet`` and ``proteins.tsv``: one row per tested protein,
+      sorted by ``protein_id``, with ``protein_id``, ``n_peptides``,
+      ``n_discordant`` (discordant peptides), ``n_clusters``, ``n_dpf``
+      (dPFs numbered 1 and up), ``n_singletons`` (peptides with ``dpf_id``
+      -1), and ``is_differential`` (true when any peptide has a ``dpf_id``
+      other than 0), then the carried per-protein input columns.
+    - ``config.yaml``: the configuration of the run. ``Config.from_yaml_path``
+      reads it back to an equal ``Config``.
+    - ``run.json``: the format version, the ProteoForge and dependency
+      versions, the input file name and sha256 when the data came from a
+      file, the statistical settings, the samples used and left out, the
+      dropped proteins with their peptide counts, the carried and left-out
+      input columns, and the result counts.
+
+    The two tables and ``config.yaml`` are byte-identical for identical input,
+    configuration, and package versions. What differs between runs is under
+    the ``run`` key of ``run.json``.
+
+    Parameters
+    ----------
+    out_dir
+        Folder to write. It is created when missing. A folder that holds files
+        but no ``run.json`` is refused.
+    dataset
+        Prepared dataset of the run.
+    discordance
+        Discordance result of the run.
+    clusters
+        Cluster result of the run.
+    mapping
+        dPF mapping of the run.
+    overwrite
+        When true, replace the six files of an earlier results folder. Other
+        files in the folder are left as they are.
+
+    Returns
+    -------
+    pathlib.Path
+        The results folder.
+
+    Raises
+    ------
+    ProteoForgeValidationError
+        If the four inputs do not come from one run: their configurations
+        differ, or their tables do not hold the same peptides.
+    ProteoForgeIOError
+        If ``out_dir`` is a file, holds files but no ``run.json``, or holds
+        earlier results and ``overwrite`` is false.
+
+    Notes
+    -----
+    Reading rule: select columns and ``run.json`` keys by name and ignore the
+    ones you do not know. ``format_version`` rises only when a file, column,
+    or key is removed or changes meaning; additions keep it.
+
+    Each file is written to a temporary folder inside ``out_dir`` and then
+    moved into place. ``run.json`` is moved last, so a folder without it is
+    not a finished results folder.
+    """
+    config = _shared_config(dataset, discordance, clusters, mapping)
+    peptides = _peptide_result_table(dataset, discordance, mapping)
+    proteins = _protein_result_table(dataset, peptides)
+    record = _run_record(config, dataset, discordance, peptides, proteins)
+
+    folder = _claim_folder(Path(out_dir), overwrite=overwrite)
+    writers: list[tuple[str, Callable[[Path], object]]] = [
+        (PEPTIDES_PARQUET, peptides.write_parquet),
+        (PEPTIDES_TSV, lambda path: peptides.write_csv(path, separator="\t")),
+        (PROTEINS_PARQUET, proteins.write_parquet),
+        (PROTEINS_TSV, lambda path: proteins.write_csv(path, separator="\t")),
+        (CONFIG_YAML, lambda path: path.write_text(config.to_yaml(), encoding="utf-8")),
+        (
+            RUN_JSON,
+            lambda path: path.write_text(
+                json.dumps(record, indent=2) + "\n", encoding="utf-8"
+            ),
+        ),
+    ]
+    with tempfile.TemporaryDirectory(dir=folder, prefix=".saving-") as staging:
+        for name, write in writers:
+            write(Path(staging) / name)
+        for name, _ in writers:
+            (Path(staging) / name).replace(folder / name)
+    return folder
+
+
+def _shared_config(
+    dataset: PreparedDataset,
+    discordance: DiscordanceResult,
+    clusters: ClusterResult,
+    mapping: ProteoformMappingResult,
+) -> Config:
+    config = dataset.config
+    if not (config == discordance.config == clusters.config == mapping.config):
+        msg = (
+            "The dataset, discordance, cluster, and mapping results have "
+            "different configurations, so they do not come from one run."
+        )
+        raise ProteoForgeValidationError(msg)
+    return config
+
+
+def _peptide_result_table(
+    dataset: PreparedDataset,
+    discordance: DiscordanceResult,
+    mapping: ProteoformMappingResult,
+) -> pl.DataFrame:
+    """One row per tested peptide: calls, cluster, dPF, carried columns."""
+    assigned = mapping.table.select(*_PEPTIDE_KEY, CLUSTER_ID, DPF_ID)
+    table = discordance.table.join(
+        assigned, on=_PEPTIDE_KEY, how="inner", validate="1:1"
+    )
+    if not table.height == discordance.table.height == assigned.height:
+        msg = (
+            "The discordance and mapping results do not hold the same peptides, "
+            "so they do not come from one run."
+        )
+        raise ProteoForgeValidationError(msg)
+    table = table.select(PEPTIDE_RESULT_COLUMNS).cast(PEPTIDE_RESULT_SCHEMA)
+
+    carried = dataset.carried_peptide_columns
+    if carried is not None:
+        joined = table.join(carried, on=_PEPTIDE_KEY, how="inner", validate="1:1")
+        if not joined.height == table.height == carried.height:
+            msg = (
+                "The dataset and the results do not hold the same peptides, "
+                "so they do not come from one run."
+            )
+            raise ProteoForgeValidationError(msg)
+        table = joined
+    return table.sort(_PEPTIDE_KEY)
+
+
+def _protein_result_table(
+    dataset: PreparedDataset,
+    peptides: pl.DataFrame,
+) -> pl.DataFrame:
+    """One row per tested protein: counts, the differential flag, carried columns."""
+    table = (
+        peptides.group_by(PROTEIN_ID)
+        .agg(
+            pl.len().alias(N_PEPTIDES),
+            pl.col(IS_DISCORDANT).sum().alias(N_DISCORDANT),
+            pl.col(CLUSTER_ID).drop_nulls().n_unique().alias(N_CLUSTERS),
+            pl.col(DPF_ID).filter(pl.col(DPF_ID) > 0).n_unique().alias(N_DPF),
+            (pl.col(DPF_ID) == -1).sum().alias(N_SINGLETONS),
+            (pl.col(DPF_ID) != 0).any().alias(IS_DIFFERENTIAL),
+        )
+        .select(PROTEIN_RESULT_COLUMNS)
+        .cast(PROTEIN_RESULT_SCHEMA)
+    )
+    carried = dataset.carried_protein_columns
+    if carried is not None:
+        joined = table.join(carried, on=PROTEIN_ID, how="inner", validate="1:1")
+        if not joined.height == table.height == carried.height:
+            msg = (
+                "The dataset and the results do not hold the same proteins, "
+                "so they do not come from one run."
+            )
+            raise ProteoForgeValidationError(msg)
+        table = joined
+    return table.sort(PROTEIN_ID)
+
+
+def _run_record(
+    config: Config,
+    dataset: PreparedDataset,
+    discordance: DiscordanceResult,
+    peptides: pl.DataFrame,
+    proteins: pl.DataFrame,
+) -> dict[str, object]:
+    # Imported here: the package imports this module while it is still loading.
+    from proteoforge import __version__
+
+    metadata = dataset.metadata
+    input_file = metadata.get("input_file")
+    dropped = dataset.dropped_proteins
+    fit_status = peptides.group_by(FIT_STATUS).len().sort(FIT_STATUS)
+    return {
+        "format_version": RESULTS_FORMAT_VERSION,
+        "proteoforge_version": __version__,
+        "dependencies": {
+            "python": platform.python_version(),
+            "numpy": np.__version__,
+            "polars": pl.__version__,
+            "numba": version("numba"),
+        },
+        "input": (
+            None
+            if input_file is None
+            else {"file": input_file, "sha256": metadata.get("input_sha256")}
+        ),
+        "settings": {
+            "model": config.model,
+            "correction_within": config.correction_within,
+            "correction_global": config.correction_global,
+            "fdr": config.fdr,
+            "min_peptides": config.min_peptides,
+            "linkage": config.linkage,
+            "cut": config.cut,
+        },
+        "prepare": {
+            "samples_used": list(dataset.sample_ids),
+            "samples_dropped": _strings(metadata.get("samples_dropped")),
+            "proteins_dropped": (
+                {}
+                if dropped is None
+                else dict(
+                    zip(
+                        dropped.get_column(PROTEIN_ID).to_list(),
+                        dropped.get_column(N_PEPTIDES).to_list(),
+                        strict=True,
+                    )
+                )
+            ),
+            "columns_carried": {
+                "peptides": peptides.columns[len(PEPTIDE_RESULT_COLUMNS) :],
+                "proteins": proteins.columns[len(PROTEIN_RESULT_COLUMNS) :],
+            },
+            "columns_left_out": metadata.get("extra_columns_left_out") or {},
+        },
+        "mapping": {
+            "n_proteins": proteins.height,
+            "n_peptides": peptides.height,
+            "n_discordant_peptides": int(peptides.get_column(IS_DISCORDANT).sum()),
+            "n_differential_proteins": int(proteins.get_column(IS_DIFFERENTIAL).sum()),
+            "n_dpfs": int(proteins.get_column(N_DPF).sum()),
+            "n_singletons": int(proteins.get_column(N_SINGLETONS).sum()),
+        },
+        "fit_status": dict(
+            zip(
+                fit_status.get_column(FIT_STATUS).to_list(),
+                fit_status.get_column("len").to_list(),
+                strict=True,
+            )
+        ),
+        "run": {
+            "written_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "n_jobs_effective": discordance.metadata.get("n_jobs_effective"),
+        },
+    }
+
+
+def _strings(value: object) -> list[str]:
+    return [str(item) for item in value] if isinstance(value, (tuple, list)) else []
+
+
+def _claim_folder(folder: Path, *, overwrite: bool) -> Path:
+    """Create ``folder`` or check that it may be written into."""
+    if folder.exists() and not folder.is_dir():
+        msg = f"Results path is not a folder: {folder}"
+        raise ProteoForgeIOError(msg)
+    if folder.is_dir() and any(folder.iterdir()):
+        if not (folder / RUN_JSON).is_file():
+            msg = (
+                f"{folder} holds files but no {RUN_JSON}, so it is not a results "
+                "folder. Choose a new or empty folder."
+            )
+            raise ProteoForgeIOError(msg)
+        if not overwrite:
+            msg = (
+                f"{folder} already holds results. Pass overwrite=True to replace them."
+            )
+            raise ProteoForgeIOError(msg)
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder

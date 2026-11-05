@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import warnings
 from dataclasses import replace
 
@@ -309,7 +310,12 @@ def test_prepare_carries_extra_columns_from_lazy_frame_and_file(
         assert other.peptides.equals(eager.peptides)
         assert other.carried_peptide_columns.equals(eager.carried_peptide_columns)
         assert other.carried_protein_columns.equals(eager.carried_protein_columns)
-        assert other.metadata == eager.metadata
+    assert lazy.metadata == eager.metadata
+    source = {
+        "input_file": "peptides.parquet",
+        "input_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+    }
+    assert from_file.metadata == {**eager.metadata, **source}
 
 
 def test_prepare_keeps_source_names_of_extra_columns(minimal_config) -> None:

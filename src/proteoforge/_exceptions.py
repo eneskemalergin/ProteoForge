@@ -12,7 +12,7 @@ class ProteoForgeValidationError(ProteoForgeError):
 
 
 class ProteoForgeIOError(ProteoForgeError):
-    """Raised when a file cannot be read or parsed."""
+    """Raised when a file cannot be read, parsed, or written."""
 
 
 class ProteoForgeParallelFallbackWarning(UserWarning):
