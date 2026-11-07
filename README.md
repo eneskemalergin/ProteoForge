@@ -12,7 +12,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/python-3.12%2B-2D7D46?style=flat-square&logo=python&logoColor=white" alt="Python 3.12+">
-  <img src="https://img.shields.io/badge/version-0.0.4-8B5CF6?style=flat-square" alt="v0.0.4">
+  <img src="https://img.shields.io/badge/version-0.0.5-8B5CF6?style=flat-square" alt="v0.0.5">
   <a href="https://github.com/eneskemalergin/ProteoForge/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/eneskemalergin/ProteoForge/ci.yml?branch=main&style=flat-square&logo=github&label=CI" alt="CI"></a>
   <!-- <a href="https://codecov.io/gh/eneskemalergin/ProteoForge"><img src="https://img.shields.io/codecov/c/github/eneskemalergin/ProteoForge?branch=main&style=flat-square&logo=codecov&logoColor=white" alt="Coverage"></a> -->
   <img src="https://img.shields.io/badge/license-MIT-4B9D6E?style=flat-square" alt="MIT">

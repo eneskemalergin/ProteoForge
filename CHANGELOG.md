@@ -5,7 +5,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
-Clustering runs on every protein in the prepared scope; repository reorganized ahead of v0.1.0.
+## [0.0.5] - 2026-11-07
+
+Run it and keep the results: documented input rules in `prepare()`, `save_results()`, and the `proteoforge run` command. Clustering runs on every protein in the prepared scope.
 
 ### Added
 

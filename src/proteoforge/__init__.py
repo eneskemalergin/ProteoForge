@@ -26,7 +26,7 @@ from proteoforge.types import ColumnMap, DesignTable, PreparedDataset
 try:
     __version__ = version("proteoforge")
 except PackageNotFoundError:
-    __version__ = "0.0.3"
+    __version__ = "0.0.5"
 
 __all__ = [
     "VALID_METHODS",

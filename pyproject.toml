@@ -65,7 +65,7 @@ Changelog = "https://github.com/eneskemalergin/ProteoForge/blob/main/CHANGELOG.m
 
 [tool.hatch.version]
 source = "vcs"
-fallback-version = "0.0.3"
+fallback-version = "0.0.5"
 
 [tool.hatch.build.hooks.vcs]
 version-file = "src/proteoforge/_version.py"
