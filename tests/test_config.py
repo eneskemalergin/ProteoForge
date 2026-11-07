@@ -313,3 +313,18 @@ def test_config_from_yaml_path_missing_file(tmp_path: Path) -> None:
 
     with pytest.raises(ProteoForgeIOError, match="Config file not found"):
         Config.from_yaml_path(tmp_path / "missing.yaml")
+
+
+def test_config_from_yaml_path_rejects_unreadable_file(tmp_path: Path) -> None:
+    from proteoforge._exceptions import ProteoForgeIOError
+
+    with pytest.raises(ProteoForgeIOError, match="Cannot read config file"):
+        Config.from_yaml_path(tmp_path)
+
+
+def test_config_from_yaml_rejects_invalid_yaml() -> None:
+    with pytest.raises(
+        ProteoForgeValidationError,
+        match=r"Config is not valid YAML: .* at line 2, column 1\.",
+    ):
+        Config.from_yaml("control_condition: [unclosed\n")

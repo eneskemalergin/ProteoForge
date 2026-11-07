@@ -17,6 +17,7 @@ Clustering runs on every protein in the prepared scope; repository reorganized a
 - `ProteoForgeScopeWarning`, the category of every warning about samples, proteins, or input columns that are left out of a run.
 - `save_results(out_dir, dataset, discordance, clusters, mapping)` writes a results folder. `peptides.parquet` and `peptides.tsv` hold one row per tested peptide: the three p-values, `is_discordant`, `fit_status`, `cluster_id`, `dpf_id`, and the carried per-peptide columns. `proteins.parquet` and `proteins.tsv` hold one row per tested protein: `n_peptides`, `n_discordant`, `n_clusters`, `n_dpf`, `n_singletons`, `is_differential`, and the carried per-protein columns. `config.yaml` reads back to the `Config` of the run. `run.json` records the format version, the package versions, the input file's name and sha256, the settings, the samples used and left out, the dropped proteins, the carried and left-out columns, and the result counts. The tables and `config.yaml` are byte-identical for identical input.
 - `prepare_from_parquet()` records the input file's name and sha256 in `PreparedDataset.metadata` (`input_file`, `input_sha256`).
+- `proteoforge run <peptides> --config <config.yaml> --out <dir>` runs the four stages from the command line and writes the results folder that `save_results()` writes. `--overwrite` replaces an earlier results folder. A rejected input, config, or folder ends with one `proteoforge: error:` line on stderr and exit code 1.
 
 ### Changed
 
@@ -34,6 +35,7 @@ Clustering runs on every protein in the prepared scope; repository reorganized a
 
 ### Fixed
 
+- `Config.from_yaml()` raises `ProteoForgeValidationError` for text that is not valid YAML, and `Config.from_yaml_path()` and the peptide file readers raise `ProteoForgeIOError` for a file they cannot read. They raised the errors of PyYAML, the operating system, and Polars.
 - `prepare()` raises `ProteoForgeValidationError` and names the column when a required column is missing. It raised a Polars `ColumnNotFoundError`.
 - `p_adjust(..., "fdr_bh")` and `p_adjust(..., "BY")` with `n_tests` larger than the number of p-values match R `p.adjust(p, method, n = n_tests)`. They ranked the given p-values as the largest of the family, which returned adjusted values that were too small. Results with the default `n_tests` are unchanged, and so are discordance calls.
 - `run_discordance()` with the RLM model keeps fitting when the Huber scale of one peptide's model reaches zero during iteration. It raised `ValueError` when other models in the same batch were still iterating. That peptide gets `fit_status` `zero_robust_scale`, as it does when the scale is zero at the start. No dataset is known to reach this state.

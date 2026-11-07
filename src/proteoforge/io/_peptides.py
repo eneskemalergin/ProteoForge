@@ -97,14 +97,25 @@ def _scan_peptide_file(path: Path) -> pl.LazyFrame:
     Raises
     ------
     ProteoForgeIOError
-        If the extension is not ``.parquet``, ``.csv``, or ``.tsv``.
+        If the extension is not ``.parquet``, ``.csv``, or ``.tsv``, or the
+        file's column names cannot be read.
     """
     suffix = path.suffix.lower()
     if suffix == ".parquet":
-        return pl.scan_parquet(path)
-    if suffix in {".csv"}:
-        return pl.scan_csv(path)
-    if suffix in {".tsv", ".txt"}:
-        return pl.scan_csv(path, separator="\t")
-    msg = f"Unsupported peptide file extension '{suffix}'. Use .parquet, .csv, or .tsv."
-    raise ProteoForgeIOError(msg)
+        lf = pl.scan_parquet(path)
+    elif suffix in {".csv"}:
+        lf = pl.scan_csv(path)
+    elif suffix in {".tsv", ".txt"}:
+        lf = pl.scan_csv(path, separator="\t")
+    else:
+        msg = (
+            f"Unsupported peptide file extension '{suffix}'. "
+            "Use .parquet, .csv, or .tsv."
+        )
+        raise ProteoForgeIOError(msg)
+    try:
+        lf.collect_schema()
+    except (pl.exceptions.PolarsError, OSError) as exc:
+        msg = f"Cannot read peptide file {path}: {exc}"
+        raise ProteoForgeIOError(msg) from exc
+    return lf

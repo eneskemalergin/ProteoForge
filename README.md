@@ -93,6 +93,14 @@ Clustering, the RLM scale estimate, the Hommel and q-value corrections, and `pro
 
 Run the four stages on a long-format peptide table. The experimental design and sample scope live in the config file.
 
+From the command line:
+
+```bash
+proteoforge run peptides.parquet --config config.yaml --out results/
+```
+
+The same run in Python:
+
 ```python
 from proteoforge import (
     Config,
@@ -100,6 +108,7 @@ from proteoforge import (
     prepare_from_parquet,
     run_cluster,
     run_discordance,
+    save_results,
 )
 
 config = Config.from_yaml_path("config.yaml")
@@ -109,7 +118,17 @@ clusters = run_cluster(dataset, discordance)
 mapping = assign_proteoforms(dataset, discordance, clusters)
 
 mapping.table  # one row per peptide, with its cluster and dPF ID
+save_results("results/", dataset, discordance, clusters, mapping)
 ```
+
+Both write the same results folder:
+
+- `peptides.parquet` and `peptides.tsv`: one row per tested peptide, with its three p-values, `is_discordant`, `fit_status`, `cluster_id`, and `dpf_id`, then the carried per-peptide columns.
+- `proteins.parquet` and `proteins.tsv`: one row per tested protein, with `n_peptides`, `n_discordant`, `n_clusters`, `n_dpf`, `n_singletons`, and `is_differential`, then the carried per-protein columns.
+- `config.yaml`: the configuration of the run.
+- `run.json`: package versions, the input file's name and sha256, the settings, the samples used, the dropped proteins, the carried and left-out columns, and the result counts.
+
+An earlier results folder is replaced only with `--overwrite`, or `overwrite=True` in Python.
 
 Example `config.yaml`:
 

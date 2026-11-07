@@ -7,7 +7,7 @@ from dataclasses import replace
 import polars as pl
 import pytest
 
-from proteoforge import Config
+from proteoforge import Config, ProteoForgeIOError
 from proteoforge.io import materialize_peptide_table, peptides_from_frame, read_peptides
 from proteoforge.io._harmonize import select_representative_protein
 
@@ -39,6 +39,16 @@ def test_read_peptides_keeps_extra_columns(minimal_config, tmp_path) -> None:
     read = read_peptides(path, minimal_config)
 
     assert read.equals(frame)
+
+
+def test_read_peptides_rejects_a_file_that_is_not_parquet(
+    minimal_config, tmp_path
+) -> None:
+    path = tmp_path / "peptides.parquet"
+    path.write_text("not a parquet file")
+
+    with pytest.raises(ProteoForgeIOError, match="Cannot read peptide file"):
+        read_peptides(path, minimal_config)
 
 
 def test_read_mapped_csv_via_column_map(fixtures_dir) -> None:

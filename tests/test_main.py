@@ -2,9 +2,38 @@
 
 from __future__ import annotations
 
+import json
+from typing import TYPE_CHECKING
+
+import polars as pl
 import pytest
 
+from proteoforge import (
+    Config,
+    assign_proteoforms,
+    prepare_from_parquet,
+    run_cluster,
+    run_discordance,
+    save_results,
+)
 from proteoforge.__main__ import main
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+TABLES = ["peptides.parquet", "peptides.tsv", "proteins.parquet", "proteins.tsv"]
+
+
+def _arguments(fixtures_dir: Path, out: Path, *extra: str) -> list[str]:
+    return [
+        "run",
+        str(fixtures_dir / "minimal_long.parquet"),
+        "--config",
+        str(fixtures_dir / "minimal_config.yaml"),
+        "--out",
+        str(out),
+        *extra,
+    ]
 
 
 def test_main_version_flag(capsys: pytest.CaptureFixture[str]) -> None:
@@ -18,5 +47,157 @@ def test_main_version_flag(capsys: pytest.CaptureFixture[str]) -> None:
 def test_main_prints_help_without_args(capsys: pytest.CaptureFixture[str]) -> None:
     assert main([]) == 0
     captured = capsys.readouterr()
-    assert "Library API" in captured.out
-    assert "clustering" in captured.out
+    assert "run the four stages on a peptide table" in captured.out
+    assert "save_results" in captured.out
+    assert "not implemented" not in captured.out
+
+
+def test_run_help_names_the_arguments(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exc:
+        main(["run", "--help"])
+    assert exc.value.code == 0
+    out = capsys.readouterr().out
+    for word in ("peptides", "--config", "--out", "--overwrite", "run.json"):
+        assert word in out
+
+
+def test_run_requires_config_and_out(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exc:
+        main(["run", "peptides.parquet"])
+    assert exc.value.code == 2
+    assert "--config" in capsys.readouterr().err
+
+
+def test_run_writes_the_same_tables_as_the_python_calls(
+    fixtures_dir: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = Config.from_yaml_path(fixtures_dir / "minimal_config.yaml")
+    dataset = prepare_from_parquet(fixtures_dir / "minimal_long.parquet", config)
+    discordance = run_discordance(dataset)
+    clusters = run_cluster(dataset, discordance)
+    mapping = assign_proteoforms(dataset, discordance, clusters)
+    expected = save_results(tmp_path / "api", dataset, discordance, clusters, mapping)
+
+    code = main(_arguments(fixtures_dir, tmp_path / "cli"))
+
+    assert code == 0
+    captured = capsys.readouterr()
+    assert captured.out == (
+        f"Wrote {tmp_path / 'cli'}: 2 proteins, 8 peptides, 0 discordant peptides.\n"
+    )
+    for name in [*TABLES, "config.yaml"]:
+        assert (tmp_path / "cli" / name).read_bytes() == (expected / name).read_bytes()
+    records = [
+        json.loads((folder / "run.json").read_text())
+        for folder in (tmp_path / "cli", expected)
+    ]
+    for record in records:
+        del record["run"]
+    assert records[0] == records[1]
+    assert records[0]["input"]["file"] == "minimal_long.parquet"
+
+
+def test_run_refuses_earlier_results_without_overwrite(
+    fixtures_dir: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(_arguments(fixtures_dir, tmp_path)) == 0
+    capsys.readouterr()
+
+    assert main(_arguments(fixtures_dir, tmp_path)) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.startswith("proteoforge: error: ")
+    assert "--overwrite" in captured.err
+
+    assert main(_arguments(fixtures_dir, tmp_path, "--overwrite")) == 0
+
+
+@pytest.mark.parametrize(
+    ("peptides", "config", "message"),
+    [
+        ("missing.parquet", "valid", "Peptide file not found"),
+        ("broken.parquet", "valid", "Cannot read peptide file"),
+        ("valid", "missing.yaml", "Config file not found"),
+        ("valid", "broken.yaml", "Config is not valid YAML"),
+        ("valid", "other_samples.yaml", "missing from the peptide table"),
+    ],
+    ids=[
+        "missing-table",
+        "unreadable-table",
+        "missing-config",
+        "unreadable-config",
+        "validation-error",
+    ],
+)
+def test_run_reports_one_error_line_and_exits_nonzero(
+    fixtures_dir: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    peptides: str,
+    config: str,
+    message: str,
+) -> None:
+    (tmp_path / "broken.parquet").write_text("not a parquet file")
+    (tmp_path / "broken.yaml").write_text("control_condition: [unclosed\n")
+    (tmp_path / "other_samples.yaml").write_text(
+        "control_condition: control\n"
+        "conditions:\n  control: [S1, S2]\n  treated: [S3, S4, S9]\n"
+    )
+    peptides_path = (
+        fixtures_dir / "minimal_long.parquet"
+        if peptides == "valid"
+        else tmp_path / peptides
+    )
+    config_path = (
+        fixtures_dir / "minimal_config.yaml" if config == "valid" else tmp_path / config
+    )
+    out = tmp_path / "results"
+
+    code = main(
+        ["run", str(peptides_path), "--config", str(config_path), "--out", str(out)]
+    )
+
+    assert code == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.startswith("proteoforge: error: ")
+    assert message in captured.err
+    assert "Traceback" not in captured.err
+    assert captured.err.count("\n") == 1
+    assert not out.exists()
+
+
+def test_run_prints_scope_warnings_as_one_line_each(
+    fixtures_dir: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "config.yaml").write_text(
+        "control_condition: control\n"
+        "conditions:\n  control: [S1, S2]\n  treated: [S3, S4]\n"
+        "min_peptides: 4\n"
+    )
+    table = pl.read_parquet(fixtures_dir / "minimal_long.parquet")
+    smaller = table.filter(
+        ~((pl.col("protein_id") == "P22222") & (pl.col("peptide_id") == "PEP4"))
+    )
+    smaller.write_parquet(tmp_path / "peptides.parquet")
+
+    code = main(
+        [
+            "run",
+            str(tmp_path / "peptides.parquet"),
+            "--config",
+            str(tmp_path / "config.yaml"),
+            "--out",
+            str(tmp_path / "results"),
+        ]
+    )
+
+    assert code == 0
+    captured = capsys.readouterr()
+    assert captured.err == (
+        "proteoforge: warning: Dropped 1 protein(s) with fewer than 4 peptides; "
+        "1 protein(s) remain. Examples: ['P22222']. "
+        "PreparedDataset.dropped_proteins lists all of them.\n"
+    )
+    record = json.loads((tmp_path / "results" / "run.json").read_text())
+    assert record["prepare"]["proteins_dropped"] == {"P22222": 3}

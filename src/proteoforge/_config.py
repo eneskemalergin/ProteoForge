@@ -284,7 +284,16 @@ class Config:
         except ImportError as exc:
             msg = "PyYAML is required for YAML parsing."
             raise ProteoForgeValidationError(msg) from exc
-        data = yaml.safe_load(text)
+        try:
+            data = yaml.safe_load(text)
+        except yaml.YAMLError as exc:
+            mark = getattr(exc, "problem_mark", None)
+            where = (
+                f" at line {mark.line + 1}, column {mark.column + 1}" if mark else ""
+            )
+            problem = getattr(exc, "problem", None) or "syntax error"
+            msg = f"Config is not valid YAML: {problem}{where}."
+            raise ProteoForgeValidationError(msg) from exc
         if not isinstance(data, dict):
             msg = "YAML root must be a mapping."
             raise ProteoForgeValidationError(msg)
@@ -298,7 +307,7 @@ class Config:
         Raises
         ------
         ProteoForgeIOError
-            If the file does not exist.
+            If the file does not exist or cannot be read as UTF-8 text.
         ProteoForgeValidationError
             If the file cannot be parsed or validation fails.
         """
@@ -307,6 +316,9 @@ class Config:
             text = config_path.read_text(encoding="utf-8")
         except FileNotFoundError as exc:
             msg = f"Config file not found: {config_path}"
+            raise ProteoForgeIOError(msg) from exc
+        except (OSError, UnicodeDecodeError) as exc:
+            msg = f"Cannot read config file {config_path}: {exc}"
             raise ProteoForgeIOError(msg) from exc
         return cls.from_yaml(text)
 

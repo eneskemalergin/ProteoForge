@@ -335,7 +335,8 @@ def _claim_folder(folder: Path, *, overwrite: bool) -> Path:
             raise ProteoForgeIOError(msg)
         if not overwrite:
             msg = (
-                f"{folder} already holds results. Pass overwrite=True to replace them."
+                f"{folder} already holds results. Pass overwrite=True, or "
+                "--overwrite on the command line, to replace them."
             )
             raise ProteoForgeIOError(msg)
     folder.mkdir(parents=True, exist_ok=True)
