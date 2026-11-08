@@ -1,152 +1,184 @@
 <!-- markdownlint-disable MD024 -->
+
 # Changelog
 
-All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+All notable changes to ProteoForge are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows [Semantic Versioning](https://semver.org/). Until 1.0, any version may change the API, the command line, and the result files.
 
 ## [Unreleased]
 
 ## [0.0.5] - 2026-11-07
 
-Run it and keep the results: documented input rules in `prepare()`, `save_results()`, and the `proteoforge run` command. Clustering runs on every protein in the prepared scope.
+A whole run from one command. `proteoforge run` takes a peptide table and a config file, runs the four stages, and writes a results folder. `save_results()` writes the same folder from Python, `prepare()` applies the documented input rules, and clustering covers every protein in scope.
 
 ### Added
 
-- `proteoforge.intel.parser.fasta`: UniProt FASTA to Polars table (header parse, sequence validation, molecular weight, skip accounting via `FastaParseResult`)
-- `CITATION.cff` and a README citation for the article in the *Journal of Proteome Research* (2026, doi:10.1021/acs.jproteome.5c01235)
-- README rewritten and fact-checked against the code: light and dark header (outlined Inter wordmark), the four method stages from the article, what "imputation-aware" means for RLM and WLS, verified install and quick-start steps, and links to the analysis repository and its Zenodo snapshot
-- CI with Python 3.12 on Linux (x64, arm64) and macOS (arm64), Python 3.13 and 3.14 on Linux x64, plus coverage, dependency-floor, packaging, and runtime-audit jobs; runs on `main` and `dev`
-- `prepare()` carries extra input columns. A column with one value per protein goes to `PreparedDataset.carried_protein_columns`, and a column with one value per peptide goes to `PreparedDataset.carried_peptide_columns`. A column that varies within a peptide, or has a nested or binary type, is left out, named in a warning, and recorded in `metadata["extra_columns_left_out"]`. An extra column with the name of a result column, such as `dpf_id`, is rejected. `read_peptides()` returns every column of the file.
-- `ProteoForgeScopeWarning`, the category of every warning about samples, proteins, or input columns that are left out of a run.
-- `save_results(out_dir, dataset, discordance, clusters, mapping)` writes a results folder. `peptides.parquet` and `peptides.tsv` hold one row per tested peptide: the three p-values, `is_discordant`, `fit_status`, `cluster_id`, `dpf_id`, and the carried per-peptide columns. `proteins.parquet` and `proteins.tsv` hold one row per tested protein: `n_peptides`, `n_discordant`, `n_clusters`, `n_dpf`, `n_singletons`, `is_differential`, and the carried per-protein columns. `config.yaml` reads back to the `Config` of the run. `run.json` records the format version, the package versions, the input file's name and sha256, the settings, the samples used and left out, the dropped proteins, the carried and left-out columns, and the result counts. The tables and `config.yaml` are byte-identical for identical input. A folder or file that cannot be written raises `ProteoForgeIOError`, and a folder with a `run.json` always holds one finished run.
-- `prepare_from_parquet()` records the input file's name and sha256 in `PreparedDataset.metadata` (`input_file`, `input_sha256`).
-- `proteoforge run <peptides> --config <config.yaml> --out <dir>` runs the four stages from the command line and writes the results folder that `save_results()` writes. `--overwrite` replaces an earlier results folder, and the folder is checked before the run starts. A rejected input, config, or folder ends with one `proteoforge: error:` line on stderr and exit code 1, and each ProteoForge warning is one `proteoforge: warning:` line.
+- **Command line** (`proteoforge run <peptides> --config <config.yaml> --out <dir>`): runs the four stages and writes the results folder.
+  - `--overwrite` replaces an earlier results folder. The folder is checked before the run starts.
+  - A rejected input, config, or folder ends with one `proteoforge: error:` line on stderr and exit code 1.
+  - Each ProteoForge warning is one `proteoforge: warning:` line.
+- **Results folder** (`save_results(out_dir, dataset, discordance, clusters, mapping)`): the tables, the settings, and the record of one run.
+  - `peptides.parquet` and `peptides.tsv`: one row per tested peptide, with `raw_p_value`, `within_p_value`, `adjusted_p_value`, `is_discordant`, `fit_status`, `cluster_id`, `dpf_id`, and the carried per-peptide columns.
+  - `proteins.parquet` and `proteins.tsv`: one row per tested protein, with `n_peptides`, `n_discordant`, `n_clusters`, `n_dpf`, `n_singletons`, `is_differential`, and the carried per-protein columns.
+  - `config.yaml`: reads back to the `Config` of the run.
+  - `run.json`: the format version, the package versions, the input file's name and sha256, the settings, the samples used and left out, the dropped proteins, the carried and left-out columns, and the result counts.
+  - The tables and `config.yaml` are byte-identical for identical input.
+  - A folder or file that cannot be written raises `ProteoForgeIOError`, and a folder with a `run.json` always holds one finished run.
+- **Carried columns** (`prepare()`): extra input columns stay with the run and reach the result tables.
+  - One value per protein: kept in `PreparedDataset.carried_protein_columns`.
+  - One value per peptide: kept in `PreparedDataset.carried_peptide_columns`.
+  - Varying within a peptide, or of a nested or binary type: left out, named in a warning, and recorded in `metadata["extra_columns_left_out"]`.
+  - Named like a result column, such as `dpf_id`: the table is rejected.
+  - `read_peptides()` returns every column of the file.
+- **Scope warnings** (`ProteoForgeScopeWarning`): the category of every warning about samples, proteins, or input columns that are left out of a run.
+- **Input record** (`prepare_from_parquet()`): the input file's name and sha256, in `PreparedDataset.metadata` as `input_file` and `input_sha256`.
+- **FASTA parser** (`proteoforge.intel.parser.fasta`): UniProt FASTA to a Polars table, with header parsing, sequence validation, molecular weight, and skip accounting in `FastaParseResult`.
+- **Repository**:
+  - `CITATION.cff` and a README citation for the article in the *Journal of Proteome Research* (2026, doi:10.1021/acs.jproteome.5c01235).
+  - A rewritten README: the four method stages from the article, what "imputation-aware" means for RLM and WLS, install and quick start steps, and links to the analysis repository and its Zenodo snapshot.
+  - CI on `main` and `dev`: Python 3.12 on Linux (x64, arm64) and macOS (arm64), Python 3.13 and 3.14 on Linux x64, with coverage, dependency-floor, packaging, and runtime-audit jobs.
 
 ### Changed
 
-- `prepare()` drops proteins with fewer than `min_peptides` peptides and reports them. It rejected the whole table when one protein was too small. The dropped proteins are listed in `PreparedDataset.dropped_proteins` with their peptide counts; they are removed before normalization and are in no result table and no correction family. A table in which no protein has `min_peptides` peptides is still rejected. The default `min_peptides = 4` is unchanged.
-- `prepare()` rejects null intensities with `ProteoForgeValidationError`. It warned, and `run_discordance()` then failed.
-- `prepare()` rejects a table in which a peptide has no row for one of the configured samples. An absent row is a missing value; such a peptide was fitted on the rows it had, without a warning.
-- `run_cluster()` clusters all proteins in scope, not only those with discordant peptides. `ClusterResult.table` and `ProteoformMappingResult.table` now include `cluster_id` on every peptide; canonical proteins still receive `dpf_id = 0`.
-- `ClusterResult.metadata`: `n_proteins` added; `n_discordant_proteins` counts discordant proteins only.
-- README updated for full-scope clustering.
-- Minimum numba is 0.61.2 (0.61.0 does not support NumPy 2.2). All runtime floors are tested in CI.
-- `run_discordance()` with the default RLM model is 33% to 54% faster: the Huber scale update runs in a numba kernel and the weighted least-squares step makes one pass fewer over the design. Discordance calls are unchanged; p-values match the previous implementation to within the IRLS convergence tolerance.
-- `run_cluster()` clusters proteins in-process. A process pool was slower than serial clustering on every tested dataset.
-- `n_jobs=-1` counts only the CPUs the process may use (for example under `taskset` or a SLURM allocation) before taking half, capped at 8.
-- The q-value test compares against a SciPy smoothing-spline oracle instead of skipping.
+- **Small proteins** (`prepare()`): proteins with fewer than `min_peptides` peptides are dropped and reported. The whole table was rejected when one protein was too small.
+  - They are listed in `PreparedDataset.dropped_proteins` with their peptide counts.
+  - They are removed before normalization and are in no result table and no correction family.
+  - A table in which no protein has `min_peptides` peptides is still rejected. The default `min_peptides = 4` is unchanged.
+- **Missing values** (`prepare()`): a table with a missing value raises `ProteoForgeValidationError`.
+  - A null intensity: `prepare()` warned, and `run_discordance()` then failed.
+  - A peptide without a row for one of the configured samples: it was fitted on the rows it had, without a warning.
+- **Clustering** (`run_cluster()`): every protein in scope is clustered, not only those with discordant peptides.
+  - `ClusterResult.table` and `ProteoformMappingResult.table` have `cluster_id` on every peptide. Canonical proteins still receive `dpf_id = 0`.
+  - `ClusterResult.metadata` gains `n_proteins`, and `n_discordant_proteins` counts discordant proteins only.
+  - Proteins are clustered in-process. A process pool was slower than serial clustering on every tested dataset.
+- **RLM speed** (`run_discordance()`): the default RLM model is 33% to 54% faster.
+  - The Huber scale update runs in a numba kernel, and the weighted least-squares step makes one pass fewer over the design.
+  - Discordance calls are unchanged. P-values match the previous implementation to within the IRLS convergence tolerance.
+- **Worker count** (`n_jobs=-1`): counts only the CPUs the process may use (for example under `taskset` or a SLURM allocation) before taking half, capped at 8.
+- **Dependencies**: the minimum numba is 0.61.2, because 0.61.0 does not support NumPy 2.2. All runtime floors are tested in CI.
+- **Repository**:
+  - The README describes full-scope clustering.
+  - The q-value test compares against a SciPy smoothing-spline oracle instead of skipping.
 
 ### Fixed
 
-- `Config.from_yaml()` raises `ProteoForgeValidationError` for text that is not valid YAML, and `Config.from_yaml_path()` and the peptide file readers raise `ProteoForgeIOError` for a file they cannot read. They raised the errors of PyYAML, the operating system, and Polars.
-- `Config.from_dict()` and the YAML loaders raise `ProteoForgeValidationError` and name the key when a value has the wrong type, such as text for `fdr` or an unknown `column_map` key. They raised `ValueError` or `TypeError`. `input_is_log2` must be `true` or `false`: quoted text such as `"false"` counted as true.
-- `prepare()` accepts protein, peptide, and sample IDs of any type and casts them to strings. An in-memory table with integer or categorical IDs failed with a Polars error, in `prepare()` or in a later stage, and so did a lazy table or a CSV file with numeric sample IDs.
-- `prepare()` rejects a row without a protein, peptide, or sample ID. Such a row was dropped as an unlisted sample or counted as a peptide or protein of its own.
-- CSV and TSV inputs take each column's type from all of its rows, and their ID columns are read as text. A value such as `NA` far down the intensity column stopped the read with a Polars error, and an ID such as `007` lost its zeros.
-- `prepare()` raises `ProteoForgeValidationError` for a non-numeric intensity column and for a `column_map` entry that would rename a column to the name of another one, and `ProteoForgeIOError` for a table that cannot be read. It raised Polars errors.
-- `prepare()` raises `ProteoForgeValidationError` and names the column when a required column is missing. It raised a Polars `ColumnNotFoundError`.
-- `p_adjust()` rejects an `n_tests` that is positive and smaller than the number of p-values, as R `p.adjust` does. It returned values that were not adjusted p-values, negative ones for `hochberg`.
-- `p_adjust(..., "fdr_bh")` and `p_adjust(..., "BY")` with `n_tests` larger than the number of p-values match R `p.adjust(p, method, n = n_tests)`. They ranked the given p-values as the largest of the family, which returned adjusted values that were too small. Results with the default `n_tests` are unchanged, and so are discordance calls.
-- `run_discordance()` with the RLM model keeps fitting when the Huber scale of one peptide's model reaches zero during iteration. It raised `ValueError` when other models in the same batch were still iterating. That peptide gets `fit_status` `zero_robust_scale`, as it does when the scale is zero at the start. No dataset is known to reach this state.
-- `prepare()` gives bit-identical results for identical input. The per-peptide control mean used a parallel group-by whose summation order changed between runs, which moved normalized intensities and p-values in the last bits (up to about 1e-9 relative on the test datasets).
-- Discordance worker processes now start with one BLAS, OpenMP, numba, and Polars thread each. The limit was previously set inside the workers after NumPy had loaded, so each worker could start one BLAS thread per CPU.
+- **Error types**: a rejected config or table raises `ProteoForgeValidationError`, and an unreadable file raises `ProteoForgeIOError`. These cases raised errors of PyYAML, the operating system, or Polars, or a plain `ValueError` or `TypeError`.
+  - `Config.from_yaml()`: text that is not valid YAML.
+  - `Config.from_dict()` and the YAML loaders: a value of the wrong type, such as text for `fdr` or an unknown `column_map` key. The message names the key.
+  - `prepare()`: a missing required column, a non-numeric intensity column, or a `column_map` entry that would rename a column to the name of another one. The message names a missing column.
+  - `Config.from_yaml_path()`, the peptide file readers, and `prepare()`: a file or table that cannot be read.
+- **Config booleans** (`input_is_log2`): the value must be `true` or `false`. Quoted text such as `"false"` counted as true.
+- **Identifiers** (`prepare()`): protein, peptide, and sample IDs of any type are accepted and cast to strings.
+  - An in-memory table with integer or categorical IDs failed with a Polars error, in `prepare()` or in a later stage, and so did a lazy table or a CSV file with numeric sample IDs.
+  - A row without a protein, peptide, or sample ID is rejected. Such a row was dropped as an unlisted sample or counted as a peptide or protein of its own.
+- **CSV and TSV input**: each column's type comes from all of its rows, and the ID columns are read as text. A value such as `NA` far down the intensity column stopped the read with a Polars error, and an ID such as `007` lost its zeros.
+- **Family size** (`p_adjust()`): `n_tests` follows `n` of R `p.adjust`.
+  - A positive `n_tests` below the number of p-values is rejected. It returned values that were not adjusted p-values, negative ones for `hochberg`.
+  - `fdr_bh` and `BY` with `n_tests` above the number of p-values match `p.adjust(p, method, n = n_tests)`. They ranked the given p-values as the largest of the family, which gave adjusted values that were too small.
+  - Results with the default `n_tests` are unchanged, and so are discordance calls.
+- **RLM zero scale** (`run_discordance()`): the RLM model keeps fitting when the Huber scale of one peptide's model reaches zero during iteration. It raised `ValueError` when other models in the same batch were still iterating.
+  - That peptide gets `fit_status` `zero_robust_scale`, as it does when the scale is zero at the start.
+  - No dataset is known to reach this state.
+- **Reproducibility** (`prepare()`): identical input gives bit-identical results. The per-peptide control mean used a parallel group-by whose summation order changed between runs, which moved normalized intensities and p-values in the last bits (up to about 1e-9 relative on the test datasets).
+- **Worker threads** (`run_discordance()`): each worker process starts with one BLAS, OpenMP, numba, and Polars thread. The limit was set inside the workers after NumPy had loaded, so a worker could start one BLAS thread per CPU.
 
 ### Removed
 
-- The `n_jobs` argument of `run_cluster()` and the clustering `n_jobs_*` and `parallel_fallback*` metadata fields.
-- MkDocs site, `docs/` pages, and the `docs` extra. The user guide is being rewritten.
-- Placeholder extras `intel`, `plots`, `interactive`, `cli`, and `ref`; they installed packages that ProteoForge does not import yet.
-- Python 3.15 classifier; issue and pull request templates; the deferred CodSpeed workflow.
+- **Clustering workers**: the `n_jobs` argument of `run_cluster()` and the clustering `n_jobs_*` and `parallel_fallback*` metadata fields.
+- **Documentation site**: the MkDocs site, the `docs/` pages, and the `docs` extra. The user guide is being rewritten.
+- **Placeholder extras**: `intel`, `plots`, `interactive`, `cli`, and `ref`, which installed packages that ProteoForge does not import yet.
+- **Repository**: the Python 3.15 classifier, the issue and pull request templates, and the deferred CodSpeed workflow.
 
 ## [0.0.4] - 2026-06-10
 
-Correction subpackage (q-value, Hommel) and multiple-testing user documentation.
+Two more correction methods, Storey q-values and Hommel, in a `proteoforge.correction` subpackage.
 
 ### Added
 
-- Storey q-value correction via `p_adjust(..., "qvalue")`, with GCV pi0 on the shipped lambda grid (`proteoforge.correction.qvalue`)
-- Hommel adjustment via `p_adjust(..., "hommel")`, R `p.adjust` parity including `n_tests` padding
-- `proteoforge.correction` subpackage with `p_adjust`, `p_adjust_by_group`, and `VALID_METHODS` (also exported from `proteoforge`)
-- `correction_within` / `correction_global` config values: `hommel`, `qvalue`
-- Multiple-testing correction page in the user docs; mkdocs nav entries for correction and clustering
+- **Correction methods** (`p_adjust()`): `qvalue` and `hommel`, both valid for `correction_within` and `correction_global`.
+  - `qvalue`: Storey q-values with GCV pi0 on the shipped lambda grid (`proteoforge.correction.qvalue`).
+  - `hommel`: R `p.adjust` parity, including `n_tests` padding.
+- **Correction subpackage** (`proteoforge.correction`): `p_adjust`, `p_adjust_by_group`, and `VALID_METHODS`, also exported from `proteoforge`.
+- **Documentation**: a multiple-testing correction page, with navigation entries for correction and clustering.
 
 ### Changed
 
-- Hommel adjustment uses an O(n) kernel in `correction._hommel`. R `p.adjust` parity unchanged.
-- Correction implementation moved from `_correction.py` into `proteoforge.correction` (`_methods`, `qvalue/`); `_correction.py` remains a backward-compatible re-export
-- User docs: discordance batching and `metadata`, WLS weight tiers, config YAML correction fields, index shipped/planned list, cross-links across guides
-- README and docs index: pipeline diagrams and correction method summary aligned with shipped Modules 1 to 3
+- **Hommel**: an O(n) kernel in `correction._hommel`, with R `p.adjust` parity unchanged.
+- **Correction code**: moved from `_correction.py` into `proteoforge.correction` (`_methods`, `qvalue/`). `_correction.py` remains as a backward-compatible re-export.
+- **Documentation**:
+  - User docs: discordance batching and `metadata`, WLS weight tiers, the correction fields of the config YAML, the shipped and planned list, and cross-links between guides.
+  - README and docs index: the pipeline diagrams and the correction summary match the shipped pipeline.
 
 ### Removed
 
-- Unreleased experimental `proteoforge.correction.ihw` subpackage (never shipped on PyPI)
+- **IHW**: the experimental `proteoforge.correction.ihw` subpackage, which no version shipped.
 
 ## [0.0.3] - 2026-06-08
 
-Module 3 clustering and dPF assignment.
+Clustering and dPF assignment, the last two steps of the prepare -> discordance -> cluster -> dPF pipeline.
 
 ### Added
 
-- `run_cluster()`, `assign_proteoforms()`, and `ClusterResult` / `ProteoformMappingResult` for the prepare -> discordance -> cluster -> dPF pipeline
-- Numba clustering geometry under `proteoforge.clustering` (Euclidean pdist, Ward linkage, hybrid outlier cut)
-- Clustering user documentation
-- `ProteoForgeValidationError` and `ProteoForgeIOError` on the top-level `proteoforge` import
-- `DiscordanceResult.table` contract validation at construction
+- **Clustering and dPF assignment** (`run_cluster()`, `assign_proteoforms()`): peptide clusters per protein and a dPF for each peptide, returned as `ClusterResult` and `ProteoformMappingResult`.
+  - Numba clustering geometry under `proteoforge.clustering`: Euclidean pdist, Ward linkage, and the hybrid outlier cut.
+  - A clustering page in the user docs.
+- **Exceptions**: `ProteoForgeValidationError` and `ProteoForgeIOError` on the top-level `proteoforge` import.
+- **Result contract** (`DiscordanceResult.table`): validated at construction.
 
 ### Changed
 
-- CI: single ubuntu job on Python 3.12 until v0.1.0; full OS and version matrix deferred. Python 3.15 excluded while still in beta.
+- **CI**: a single Ubuntu job on Python 3.12 until v0.1.0, with the full OS and version matrix deferred. Python 3.15 is excluded while still in beta.
 
 ### Fixed
 
-- `prepare_from_parquet`: missing paths raise `ProteoForgeIOError`
+- **Missing input** (`prepare_from_parquet()`): a missing path raises `ProteoForgeIOError`.
 
 ## [0.0.2] - 2026-06-06
 
-Module 2 discordance: core WLS and RLM backends with unit-test coverage.
+Discordance testing with WLS and RLM models.
 
 ### Added
 
-- `run_discordance()` and `DiscordanceResult` (exported from `proteoforge` and `proteoforge.discordance`)
-- `models/`: `DiscordanceModel` protocol, batched WLS, vectorized Huber RLM (IRLS)
-- `_correction.py`: NumPy-only `p_adjust` (BH, Bonferroni, Holm, Hochberg, BY)
-- `_weights.py`: mask-derived WLS weights (`is_real`, `is_complete_missing`, `wls_biological_weight`)
-- `_discordance.py`: shape-group batching, spawn pool parallelism, `fit_status` / `skip_reason_counts`
-- `_progress.py`: shared `WeightedProgress` and `progress_enabled()` for tqdm-backed bars (terminal, notebook, piped/CI-safe)
-- Test coverage: config `from_dict` validation, prepare/provenance failure paths, correction methods, WLS and RLM discordance, fit-status metadata wiring, `load_fixture_bundle`, and `_resolve_n_jobs(-1)`
-- Discordance documentation page
+- **Discordance** (`run_discordance()`): the peptide discordance test and its `DiscordanceResult`, exported from `proteoforge` and `proteoforge.discordance`.
+  - Models: the `DiscordanceModel` protocol, batched WLS, and vectorized Huber RLM (IRLS).
+  - Execution: shape-group batching, a spawn process pool, and `fit_status` with `skip_reason_counts`.
+  - WLS weights: derived from the `is_real` and `is_complete_missing` masks and `wls_biological_weight`.
+- **Multiple testing** (`p_adjust`): NumPy-only BH, Bonferroni, Holm, Hochberg, and BY.
+- **Progress bars**: `WeightedProgress` and `progress_enabled()` for tqdm-backed bars in a terminal, a notebook, or piped output.
+- **Tests**: `Config.from_dict` validation, prepare and provenance failure paths, the correction methods, WLS and RLM discordance, fit-status metadata, `load_fixture_bundle`, and `_resolve_n_jobs(-1)`.
+- **Documentation**: a discordance page.
 
 ### Changed
 
-- `Config`: `fdr`, `n_jobs`, and correction fields consumed by discordance (not prepare-only stubs)
-- `wls_biological_weight` drives mask-derived weight construction for WLS
-- `pyproject.toml`: `testpaths = ["tests"]` only
-- `run_discordance(show_progress=True)`: peptide-weighted bar with parallel `as_completed` updates; ms/sub-second elapsed formatting; auto-suppressed when output is not interactive or `TQDM_DISABLE` is set
-- Parallel shape pool: explicit `shutdown(cancel_futures=True)` on errors or interrupts to avoid leaving worker processes behind
-- Test suite: removed duplicate and self-referential tests; strengthened prepare and discordance integration assertions
+- **Config**: discordance reads `fdr`, `n_jobs`, and the correction fields, and `wls_biological_weight` drives the mask-derived WLS weights.
+- **Progress** (`run_discordance(show_progress=True)`): a peptide-weighted bar that updates as parallel batches complete, with sub-second elapsed times. It is off when output is not interactive or `TQDM_DISABLE` is set.
+- **Worker pool**: shut down with `shutdown(cancel_futures=True)` on an error or interrupt, so no worker process is left behind.
+- **Tests**: `testpaths = ["tests"]` in `pyproject.toml`, duplicate and self-referential tests removed, and stronger prepare and discordance integration assertions.
 
 ### Fixed
 
-- Default correction: Bonferroni within protein, BH globally (`bonferroni` + `fdr_bh`)
-- WLS `prepare()` now requires both mask columns or `weight` (no silent unit weights)
-- `model='ebayes'` rejected at `Config` construction
-- Docs: `is_discordant` column name, join-on-keys guidance, runtime deps, provenance wording
-- `Config.from_dict`: missing `control_condition` now raises `ProteoForgeValidationError` instead of `KeyError`
+- **Default correction**: Bonferroni within a protein and BH globally (`bonferroni` + `fdr_bh`).
+- **WLS input** (`prepare()`): the WLS model requires both mask columns or `weight`, with no silent unit weights.
+- **Config**:
+  - `model='ebayes'` is rejected at `Config` construction.
+  - A missing `control_condition` in `Config.from_dict` raises `ProteoForgeValidationError` instead of `KeyError`.
+- **Documentation**: the `is_discordant` column name, join-on-keys guidance, runtime dependencies, and provenance wording.
 
 ## [0.0.1] - 2026-06-03
 
-First release: peptide I/O, validation, and control-relative normalization.
+The first version: peptide I/O, validation, and control-relative normalization.
 
 ### Added
 
-- `Config` with YAML loading; experimental design and sample scope from `conditions`.
-- Long-format peptide I/O (Parquet, CSV, TSV) with column harmonization and lazy parquet scans.
-- `prepare()`, `prepare_from_parquet()`, and `PreparedDataset` long-format handoff, with a `PreparedDataset` documentation page.
-- Control-relative normalization (`intensity_normalized`) via Polars window expressions.
-- Provenance column ingest (`is_real`, `is_complete_missing`, `weight`) for imputation-aware models.
-- Validation: duplicate-key rejection, minimum peptides per protein, scope and design checks.
-- Unit and regression normalization tests; CLI entry point (`proteoforge --version`).
+- **Config** (`Config`): YAML loading, with the experimental design and sample scope taken from `conditions`.
+- **Peptide I/O**: long-format Parquet, CSV, and TSV input with column harmonization and lazy Parquet scans.
+- **Preparation** (`prepare()`, `prepare_from_parquet()`): the `PreparedDataset` long-format handoff, with a documentation page.
+  - Control-relative normalization (`intensity_normalized`) with Polars window expressions.
+  - Provenance columns (`is_real`, `is_complete_missing`, `weight`) for imputation-aware models.
+  - Validation: duplicate keys rejected, a minimum number of peptides per protein, and scope and design checks.
+- **Command line**: the `proteoforge --version` entry point.
+- **Tests**: unit and regression tests for normalization.
 
 ### Changed
 
-- Python support: minimum **3.12**, test target **3.12 to 3.15**.
-- Runtime dependencies: NumPy 2.2+, Polars 1.26+, PyYAML.
+- **Python**: minimum 3.12, test target 3.12 to 3.15.
+- **Dependencies**: NumPy 2.2+, Polars 1.26+, and PyYAML.
