@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, overload
 
 import polars as pl
 
+from proteoforge._exceptions import ProteoForgeValidationError
 from proteoforge.schema import CANONICAL_PEPTIDE_COLUMNS, PROTEIN_ID
 
 if TYPE_CHECKING:
@@ -81,6 +82,11 @@ def harmonize_columns(
     -------
     polars.DataFrame | polars.LazyFrame
         Frame with canonical column names where mappings exist.
+
+    Raises
+    ------
+    ProteoForgeValidationError
+        If a mapped column would take the name of another column of the table.
     """
     if isinstance(frame, pl.LazyFrame):
         columns = frame.collect_schema().names()
@@ -91,6 +97,13 @@ def harmonize_columns(
         for source, target in column_map.as_dict().items()
         if source in columns and source != target
     }
+    for source, target in rename_map.items():
+        if target in columns and target not in rename_map:
+            msg = (
+                f"column_map maps '{source}' to '{target}', but the table already "
+                f"has a column named '{target}'. Rename or remove one of the two."
+            )
+            raise ProteoForgeValidationError(msg)
     if rename_map:
         frame = frame.rename(rename_map)
     return frame

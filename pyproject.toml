@@ -166,4 +166,5 @@ fail_under = 80
 
 [tool.codespell]
 skip = ".git,.venv,uv.lock,dist,build,site,.nox,htmlcov"
-ignore-words-list = "crate,ser"
+# numer: numerator in the spline code; commun: "Nat. Commun." in a citation
+ignore-words-list = "crate,ser,numer,commun"

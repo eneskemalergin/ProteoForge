@@ -11,7 +11,12 @@ import polars as pl
 from proteoforge._exceptions import ProteoForgeScopeWarning, ProteoForgeValidationError
 from proteoforge._normalize import normalize_control_relative_long
 from proteoforge.io._design import attach_conditions
-from proteoforge.io._ingest import ingest_peptides, sample_ids_in_frame
+from proteoforge.io._ingest import (
+    collect_peptides,
+    ingest_peptides,
+    require_ids,
+    sample_ids_in_frame,
+)
 from proteoforge.io._provenance import attach_provenance
 from proteoforge.schema import (
     CANONICAL_PEPTIDE_COLUMNS_WITH_CONDITION,
@@ -38,6 +43,7 @@ PEPTIDE_KEY = (PROTEIN_ID, PEPTIDE_ID)
 _RESULT_COLUMN_NAMES = frozenset(PEPTIDE_RESULT_COLUMNS) | frozenset(
     PROTEIN_RESULT_COLUMNS
 )
+_N_ROWS = "_n_rows"
 _LEFT_OUT_TYPE = "nested or binary type"
 _LEFT_OUT_VARIES = "more than one value within a peptide"
 _PREVIEW = 8
@@ -95,6 +101,7 @@ def validate_and_prepare(
         scope_prefiltered=ingested.scope_prefiltered,
         samples_dropped_at_ingest=ingested.samples_dropped_at_ingest,
     )
+    require_ids(frame, PEPTIDE_KEY)
 
     if CONDITION in frame.columns:
         frame = frame.drop(CONDITION)
@@ -106,8 +113,11 @@ def validate_and_prepare(
     frame = _select_peptide_columns(frame)
     _validate_structure(frame, design, config, peptide_samples=data_samples)
 
-    frame, dropped_proteins = _drop_small_proteins(frame, config.min_peptides)
-    peptide_keys = frame.select(PEPTIDE_KEY).unique().sort(PEPTIDE_KEY)
+    peptide_rows = frame.group_by(PEPTIDE_KEY).len(name=_N_ROWS).sort(PEPTIDE_KEY)
+    _reject_incomplete_peptides(peptide_rows, n_samples=len(design.sample_ids))
+    frame, peptide_keys, dropped_proteins = _drop_small_proteins(
+        frame, peptide_rows.select(PEPTIDE_KEY), config.min_peptides
+    )
     n_proteins = peptide_keys.get_column(PROTEIN_ID).n_unique()
     if not dropped_proteins.is_empty():
         _warn_scope(
@@ -299,10 +309,6 @@ def _validate_structure(
         )
         raise ProteoForgeValidationError(msg)
 
-    if not frame.get_column(INTENSITY).dtype.is_numeric():
-        msg = f"Column '{INTENSITY}' must be numeric."
-        raise ProteoForgeValidationError(msg)
-
     unusable = frame.filter(
         pl.col(INTENSITY).is_null()
         | pl.col(INTENSITY).is_nan()
@@ -340,15 +346,56 @@ def _select_peptide_columns(frame: pl.DataFrame) -> pl.DataFrame:
     return frame.select(columns)
 
 
+def _reject_incomplete_peptides(peptide_rows: pl.DataFrame, *, n_samples: int) -> None:
+    """
+    Raise when a peptide has no row for one of the configured samples.
+
+    Row keys are unique at this point, so a peptide with fewer rows than
+    samples has a sample without a measurement. That is a missing value that
+    no later step would see: the peptide would be fitted on the rows it has.
+    """
+    incomplete = peptide_rows.filter(pl.col(_N_ROWS) < n_samples)
+    if incomplete.is_empty():
+        return
+    examples = [
+        f"{protein}/{peptide} ({n_rows} of {n_samples})"
+        for protein, peptide, n_rows in incomplete.head(3).iter_rows()
+    ]
+    msg = (
+        f"{incomplete.height} peptide(s) have no row for at least one of the "
+        f"{n_samples} configured samples. Examples: {examples}. Every peptide "
+        "needs an intensity in every sample: impute missing values before "
+        "running ProteoForge."
+    )
+    raise ProteoForgeValidationError(msg)
+
+
 def _drop_small_proteins(
     frame: pl.DataFrame,
+    peptide_keys: pl.DataFrame,
     min_peptides: int,
-) -> tuple[pl.DataFrame, pl.DataFrame]:
+) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
     """
     Remove proteins with fewer than ``min_peptides`` peptides.
 
-    Returns the remaining rows in their input order, and one row per removed
-    protein (``protein_id``, ``n_peptides``) sorted by ``protein_id``.
+    Parameters
+    ----------
+    frame
+        Long table, one row per ``(protein_id, peptide_id, sample_id)``.
+    peptide_keys
+        One row per ``(protein_id, peptide_id)`` of ``frame``, sorted.
+    min_peptides
+        Smallest number of peptides a tested protein has.
+
+    Returns
+    -------
+    frame
+        The remaining rows in their input order.
+    peptide_keys
+        The remaining peptide keys, sorted.
+    dropped
+        One row per removed protein (``protein_id``, ``n_peptides``), sorted by
+        ``protein_id``.
 
     Raises
     ------
@@ -356,16 +403,14 @@ def _drop_small_proteins(
         If no protein has ``min_peptides`` peptides.
     """
     counts = (
-        frame.select(PEPTIDE_KEY)
-        .unique()
-        .group_by(PROTEIN_ID)
+        peptide_keys.group_by(PROTEIN_ID)
         .len(name=N_PEPTIDES)
         .with_columns(pl.col(N_PEPTIDES).cast(pl.Int64))
         .sort(PROTEIN_ID)
     )
     dropped = counts.filter(pl.col(N_PEPTIDES) < min_peptides)
     if dropped.is_empty():
-        return frame, dropped
+        return frame, peptide_keys, dropped
     if dropped.height == counts.height:
         msg = (
             f"No protein has at least {min_peptides} peptides: all "
@@ -373,8 +418,8 @@ def _drop_small_proteins(
             "Lower min_peptides or add peptides."
         )
         raise ProteoForgeValidationError(msg)
-    dropped_ids = dropped.get_column(PROTEIN_ID).to_list()
-    return frame.filter(~pl.col(PROTEIN_ID).is_in(dropped_ids)), dropped
+    is_kept = ~pl.col(PROTEIN_ID).is_in(dropped.get_column(PROTEIN_ID).to_list())
+    return frame.filter(is_kept), peptide_keys.filter(is_kept), dropped
 
 
 def _carry_extra_columns(
@@ -427,9 +472,8 @@ def _carry_extra_columns(
     # Positional aliases cannot collide with a user's column name.
     values = [f"__value_{i}" for i in range(len(candidates))]
     counts = [f"__n_unique_{i}" for i in range(len(candidates))]
-    per_peptide = (
-        extras.group_by(PEPTIDE_KEY)
-        .agg(
+    per_peptide = collect_peptides(
+        extras.group_by(PEPTIDE_KEY).agg(
             [
                 pl.col(c).first().alias(v)
                 for c, v in zip(candidates, values, strict=True)
@@ -439,7 +483,6 @@ def _carry_extra_columns(
                 for c, n in zip(candidates, counts, strict=True)
             ]
         )
-        .collect()
     )
     per_peptide = peptide_keys.join(
         per_peptide, on=PEPTIDE_KEY, how="left", validate="1:1"

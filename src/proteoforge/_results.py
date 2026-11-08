@@ -121,7 +121,8 @@ def save_results(
         differ, or their tables do not hold the same peptides.
     ProteoForgeIOError
         If ``out_dir`` is a file, holds files but no ``run.json``, or holds
-        earlier results and ``overwrite`` is false.
+        earlier results and ``overwrite`` is false, or if the folder or one
+        of the files cannot be written.
 
     Notes
     -----
@@ -130,15 +131,17 @@ def save_results(
     or key is removed or changes meaning; additions keep it.
 
     Each file is written to a temporary folder inside ``out_dir`` and then
-    moved into place. ``run.json`` is moved last, so a folder without it is
-    not a finished results folder.
+    moved into place. ``run.json`` is moved last, and when earlier results are
+    replaced their ``run.json`` is removed first, so a folder with a
+    ``run.json`` always holds one finished run. A save that stops early
+    leaves a folder without it; empty that folder before saving there again.
     """
     config = _shared_config(dataset, discordance, clusters, mapping)
     peptides = _peptide_result_table(dataset, discordance, mapping)
     proteins = _protein_result_table(dataset, peptides)
     record = _run_record(config, dataset, discordance, peptides, proteins)
 
-    folder = _claim_folder(Path(out_dir), overwrite=overwrite)
+    folder = Path(out_dir)
     writers: list[tuple[str, Callable[[Path], object]]] = [
         (PEPTIDES_PARQUET, peptides.write_parquet),
         (PEPTIDES_TSV, lambda path: peptides.write_csv(path, separator="\t")),
@@ -152,11 +155,20 @@ def save_results(
             ),
         ),
     ]
-    with tempfile.TemporaryDirectory(dir=folder, prefix=".saving-") as staging:
-        for name, write in writers:
-            write(Path(staging) / name)
-        for name, _ in writers:
-            (Path(staging) / name).replace(folder / name)
+    replaces_results = check_results_folder(folder, overwrite=overwrite)
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=folder, prefix=".saving-") as staging:
+            for name, write in writers:
+                write(Path(staging) / name)
+            if replaces_results:
+                # Without run.json the folder is not a finished results folder,
+                # so a save that stops between two moves cannot pass for one.
+                (folder / RUN_JSON).unlink()
+            for name, _ in writers:
+                (Path(staging) / name).replace(folder / name)
+    except (OSError, pl.exceptions.PolarsError) as exc:
+        raise _unwritable(folder, exc) from exc
     return folder
 
 
@@ -321,23 +333,53 @@ def _strings(value: object) -> list[str]:
     return [str(item) for item in value] if isinstance(value, (tuple, list)) else []
 
 
-def _claim_folder(folder: Path, *, overwrite: bool) -> Path:
-    """Create ``folder`` or check that it may be written into."""
-    if folder.exists() and not folder.is_dir():
-        msg = f"Results path is not a folder: {folder}"
+def check_results_folder(folder: Path, *, overwrite: bool) -> bool:
+    """
+    Check that results may be written into ``folder``.
+
+    Parameters
+    ----------
+    folder
+        Results folder. It may be missing or empty.
+    overwrite
+        Whether earlier results in the folder may be replaced.
+
+    Returns
+    -------
+    bool
+        True when the folder holds earlier results that a save will replace.
+
+    Raises
+    ------
+    ProteoForgeIOError
+        If ``folder`` is a file, cannot be listed, holds files but no
+        ``run.json``, or holds earlier results and ``overwrite`` is false.
+    """
+    try:
+        if folder.exists() and not folder.is_dir():
+            msg = f"Results path is not a folder: {folder}"
+            raise ProteoForgeIOError(msg)
+        if not folder.is_dir() or not any(folder.iterdir()):
+            return False
+        has_results = (folder / RUN_JSON).is_file()
+    except OSError as exc:
+        raise _unwritable(folder, exc) from exc
+    if not has_results:
+        msg = (
+            f"{folder} holds files but no {RUN_JSON}, so it is not a results "
+            "folder. Choose a new or empty folder."
+        )
         raise ProteoForgeIOError(msg)
-    if folder.is_dir() and any(folder.iterdir()):
-        if not (folder / RUN_JSON).is_file():
-            msg = (
-                f"{folder} holds files but no {RUN_JSON}, so it is not a results "
-                "folder. Choose a new or empty folder."
-            )
-            raise ProteoForgeIOError(msg)
-        if not overwrite:
-            msg = (
-                f"{folder} already holds results. Pass overwrite=True, or "
-                "--overwrite on the command line, to replace them."
-            )
-            raise ProteoForgeIOError(msg)
-    folder.mkdir(parents=True, exist_ok=True)
-    return folder
+    if not overwrite:
+        msg = (
+            f"{folder} already holds results. Pass overwrite=True, or "
+            "--overwrite on the command line, to replace them."
+        )
+        raise ProteoForgeIOError(msg)
+    return True
+
+
+def _unwritable(folder: Path, exc: Exception) -> ProteoForgeIOError:
+    lines = str(exc).strip().splitlines()
+    detail = lines[0] if lines else type(exc).__name__
+    return ProteoForgeIOError(f"Cannot write results to {folder}: {detail}")

@@ -58,7 +58,8 @@ def p_adjust(
         ``len(pvalues)``. For ``"bonferroni"``, ``"holm"``, ``"hommel"``,
         ``"hochberg"``, ``"fdr"``, ``"fdr_bh"``, and ``"BY"``, tests that are
         not in ``pvalues`` count as p = 1, as in R
-        ``p.adjust(p, method, n = n_tests)``.
+        ``p.adjust(p, method, n = n_tests)``. Zero or a negative value returns
+        the p-values unchanged.
 
     Returns
     -------
@@ -68,7 +69,9 @@ def p_adjust(
     Raises
     ------
     ProteoForgeValidationError
-        If ``method`` is not a supported correction method.
+        If ``method`` is not a supported correction method, or ``n_tests`` is
+        positive and smaller than ``len(pvalues)``: a family cannot be smaller
+        than the tests it holds.
     """
     p = np.asarray(pvalues, dtype=np.float64)
     n = n_tests if n_tests is not None else len(p)
@@ -81,6 +84,12 @@ def p_adjust(
         return p.copy()
     if method in (None, "none"):
         return p.copy()
+    if n < len(p):
+        msg = (
+            f"n_tests ({n}) is smaller than the number of p-values ({len(p)}). "
+            "The correction family cannot be smaller than the tests it holds."
+        )
+        raise ProteoForgeValidationError(msg)
     if method == "bonferroni":
         return np.minimum(p * n, 1.0)
     if method == "qvalue":

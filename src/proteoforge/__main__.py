@@ -19,6 +19,7 @@ from proteoforge import (
     save_results,
 )
 from proteoforge._exceptions import ProteoForgeError
+from proteoforge._results import check_results_folder
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -102,10 +103,29 @@ def main(argv: list[str] | None = None) -> int:
 
 def _run(peptides: Path, config_path: Path, out: Path, *, overwrite: bool) -> int:
     """Run the four stages and write the results folder."""
+    # Checked first, so a folder that will be refused costs no run.
+    check_results_folder(out, overwrite=overwrite)
     with warnings.catch_warnings():
         warnings.simplefilter("always", ProteoForgeScopeWarning)
+        show_standard = warnings.showwarning
+
+        def show(
+            message: Warning | str,
+            category: type[Warning],
+            filename: str,
+            lineno: int,
+            file: TextIO | None = None,
+            line: str | None = None,
+        ) -> None:
+            # ProteoForge's own warnings become one line; a warning from
+            # another package keeps its category and source line.
+            if category.__module__.partition(".")[0] == "proteoforge":
+                print(f"proteoforge: warning: {message}", file=sys.stderr)
+            else:
+                show_standard(message, category, filename, lineno, file, line)
+
         # Restored by catch_warnings on exit.
-        warnings.showwarning = _show_warning
+        warnings.showwarning = show
         config = Config.from_yaml_path(config_path)
         dataset = prepare_from_parquet(peptides, config)
         discordance = run_discordance(dataset, show_progress=True)
@@ -119,19 +139,6 @@ def _run(peptides: Path, config_path: Path, out: Path, *, overwrite: bool) -> in
         f"peptides, {discordance.n_discordant} discordant peptides."
     )
     return 0
-
-
-def _show_warning(
-    message: Warning | str,
-    category: type[Warning],
-    filename: str,
-    lineno: int,
-    file: TextIO | None = None,
-    line: str | None = None,
-) -> None:
-    """Print a warning as one line on stderr, without its source location."""
-    del category, filename, lineno, file, line
-    print(f"proteoforge: warning: {message}", file=sys.stderr)
 
 
 if __name__ == "__main__":

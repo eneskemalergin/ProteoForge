@@ -396,3 +396,39 @@ def test_save_results_accepts_a_dataset_built_without_carried_columns(
     )
     record = json.loads((folder / "run.json").read_text())
     assert record["prepare"]["proteins_dropped"] == {}
+
+
+def test_save_results_reports_a_folder_it_cannot_create(
+    run: Run, tmp_path: Path
+) -> None:
+    blocker = tmp_path / "config.yaml"
+    blocker.write_text("a file, not a folder")
+
+    with pytest.raises(ProteoForgeIOError, match="Cannot write results to"):
+        save_results(blocker / "results", *run)
+
+
+def test_save_results_interrupted_overwrite_leaves_no_run_record(
+    run: Run, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pathlib import Path as PathClass
+
+    save_results(tmp_path, *run)
+    move = PathClass.replace
+    n_moves = 0
+
+    def move_until_the_third(self: PathClass, target: PathClass) -> PathClass:
+        nonlocal n_moves
+        n_moves += 1
+        if n_moves == 3:
+            raise OSError("no space left on device")
+        return move(self, target)
+
+    monkeypatch.setattr(PathClass, "replace", move_until_the_third)
+    with pytest.raises(ProteoForgeIOError, match=r"Cannot write results to .*no space"):
+        save_results(tmp_path, *run, overwrite=True)
+    monkeypatch.undo()
+
+    assert sorted(path.name for path in tmp_path.iterdir()) == FILES[:-1]
+    with pytest.raises(ProteoForgeIOError, match=r"holds files but no run\.json"):
+        save_results(tmp_path, *run, overwrite=True)

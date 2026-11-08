@@ -213,6 +213,23 @@ def test_p_adjust_n_tests_above_length_matches_r_with_ties(method: str) -> None:
     np.testing.assert_allclose(adjusted, R_TIED_N8[method], rtol=1e-10, atol=1e-12)
 
 
+@pytest.mark.parametrize(
+    "method", ["bonferroni", "holm", "hochberg", "hommel", "fdr_bh", "BY", "qvalue"]
+)
+def test_p_adjust_rejects_n_tests_below_length(method: str) -> None:
+    # R p.adjust(c(0.001, 0.008, 0.039, 0.041, 0.9), "BH", n = 3) stops with
+    # "n >= lp is not TRUE".
+    with pytest.raises(
+        ProteoForgeValidationError,
+        match=r"n_tests \(3\) is smaller than the number of p-values \(5\)",
+    ):
+        p_adjust(P, method, n_tests=3)
+
+
+def test_p_adjust_none_ignores_n_tests() -> None:
+    np.testing.assert_array_equal(p_adjust(P, "none", n_tests=3), P)
+
+
 def test_p_adjust_fdr_alias_pads_like_fdr_bh() -> None:
     np.testing.assert_array_equal(
         p_adjust(P, "fdr", n_tests=10), p_adjust(P, "fdr_bh", n_tests=10)

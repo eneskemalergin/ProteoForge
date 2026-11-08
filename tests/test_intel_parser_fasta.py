@@ -309,7 +309,7 @@ class TestFastaContract:
         with pytest.raises(ValueError, match="Unknown sort_by column"):
             fasta.fasta_to_dataframe(
                 fasta_path,
-                sort_by=["entry", "entriy"],
+                sort_by=["entry", "not_a_column"],
             )
 
     def test_include_sequence_false_default_omits_sequence(

@@ -119,6 +119,7 @@ def test_run_refuses_earlier_results_without_overwrite(
         ("broken.parquet", "valid", "Cannot read peptide file"),
         ("valid", "missing.yaml", "Config file not found"),
         ("valid", "broken.yaml", "Config is not valid YAML"),
+        ("valid", "wrong_value.yaml", "Config value 'fdr' must be a number"),
         ("valid", "other_samples.yaml", "missing from the peptide table"),
     ],
     ids=[
@@ -126,6 +127,7 @@ def test_run_refuses_earlier_results_without_overwrite(
         "unreadable-table",
         "missing-config",
         "unreadable-config",
+        "wrong-config-value",
         "validation-error",
     ],
 )
@@ -139,6 +141,11 @@ def test_run_reports_one_error_line_and_exits_nonzero(
 ) -> None:
     (tmp_path / "broken.parquet").write_text("not a parquet file")
     (tmp_path / "broken.yaml").write_text("control_condition: [unclosed\n")
+    (tmp_path / "wrong_value.yaml").write_text(
+        "control_condition: control\n"
+        "conditions:\n  control: [S1, S2]\n  treated: [S3, S4]\n"
+        "fdr: high\n"
+    )
     (tmp_path / "other_samples.yaml").write_text(
         "control_condition: control\n"
         "conditions:\n  control: [S1, S2]\n  treated: [S3, S4, S9]\n"
@@ -165,6 +172,61 @@ def test_run_reports_one_error_line_and_exits_nonzero(
     assert "Traceback" not in captured.err
     assert captured.err.count("\n") == 1
     assert not out.exists()
+
+
+def test_run_leaves_warnings_of_other_packages_in_the_standard_form(
+    fixtures_dir: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import warnings
+
+    def prepare_with_a_foreign_warning(*args: object, **kwargs: object) -> object:
+        warnings.warn("from another package", RuntimeWarning, stacklevel=1)
+        return prepare_from_parquet(*args, **kwargs)
+
+    monkeypatch.setattr(
+        "proteoforge.__main__.prepare_from_parquet", prepare_with_a_foreign_warning
+    )
+
+    with pytest.warns(RuntimeWarning, match="from another package"):
+        code = main(_arguments(fixtures_dir, tmp_path))
+
+    assert code == 0
+    assert "from another package" not in capsys.readouterr().err
+
+
+def test_run_checks_the_output_folder_before_it_reads_the_input(
+    fixtures_dir: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    (tmp_path / "notes.txt").write_text("not a results folder")
+
+    def fail(*args: object, **kwargs: object) -> None:
+        raise AssertionError("the input was read before the folder was checked")
+
+    monkeypatch.setattr("proteoforge.__main__.prepare_from_parquet", fail)
+
+    assert main(_arguments(fixtures_dir, tmp_path)) == 1
+    assert "holds files but no run.json" in capsys.readouterr().err
+
+
+def test_run_reports_an_output_folder_it_cannot_create(
+    fixtures_dir: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    blocker = tmp_path / "config.yaml"
+    blocker.write_text("a file, not a folder")
+
+    code = main(_arguments(fixtures_dir, blocker / "results"))
+
+    assert code == 1
+    captured = capsys.readouterr()
+    assert captured.err.startswith("proteoforge: error: Cannot write results to ")
+    assert captured.err.count("\n") == 1
+    assert "Traceback" not in captured.err
 
 
 def test_run_prints_scope_warnings_as_one_line_each(

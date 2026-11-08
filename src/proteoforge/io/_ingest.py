@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 import polars as pl
 
-from proteoforge._exceptions import ProteoForgeValidationError
+from proteoforge._exceptions import ProteoForgeIOError, ProteoForgeValidationError
 from proteoforge.io._harmonize import (
     frame_is_canonical,
     frame_is_canonical_lazy,
@@ -30,9 +30,21 @@ from proteoforge.schema import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
 
     from proteoforge._config import Config
+
+# The dtype each input column has once it is coerced.
+_INPUT_DTYPES: dict[str, type[pl.DataType]] = {
+    PROTEIN_ID: pl.String,
+    PEPTIDE_ID: pl.String,
+    SAMPLE_ID: pl.String,
+    INTENSITY: pl.Float64,
+    CONDITION: pl.String,
+    IS_REAL: pl.Boolean,
+    IS_COMPLETE_MISSING: pl.Boolean,
+    WEIGHT: pl.Float64,
+}
 
 
 @dataclass(frozen=True)
@@ -43,8 +55,9 @@ class IngestedPeptides:
     Attributes
     ----------
     frame
-        The columns the engine reads, with canonical names and protein groups
-        resolved. One row per ``(protein_id, peptide_id, sample_id)``.
+        The columns the engine reads, with canonical names and dtypes and with
+        protein groups resolved. One row per
+        ``(protein_id, peptide_id, sample_id)``.
     extras
         Lazy table with ``protein_id``, ``peptide_id``, and the extra columns,
         restricted to the configured samples. ``None`` when the input has no
@@ -71,14 +84,17 @@ def sample_ids_in_frame(frame: pl.DataFrame) -> frozenset[str]:
 
 def peptide_table_ready(frame: pl.DataFrame, config: Config) -> bool:
     """
-    Return True when ``frame`` is canonical, resolved, and scoped to config samples.
+    Return True when ``frame`` needs no harmonization, coercion, or scoping.
 
-    Used to skip redundant harmonization when chaining :func:`read_peptides` with
-    :func:`prepare`.
+    That is: canonical column names and dtypes, no protein group to resolve,
+    and no sample outside the configured ones. Used to skip redundant work when
+    chaining :func:`read_peptides` with :func:`prepare`.
     """
     if frame.is_empty():
         return False
     if not frame_is_canonical(frame, config.column_map):
+        return False
+    if not _has_input_dtypes(frame.schema):
         return False
     if protein_ids_need_resolution(frame):
         return False
@@ -114,12 +130,16 @@ def materialize_peptide_table(
     Raises
     ------
     ProteoForgeValidationError
-        If the table is empty or required columns are missing after harmonization.
+        If the table is empty, a required column is missing after
+        harmonization, the intensity column is not numeric, or a sample ID is
+        null.
+    ProteoForgeIOError
+        If a lazy table cannot be read.
     """
     samples_dropped_at_ingest: tuple[str, ...] = ()
     if isinstance(peptides, pl.LazyFrame):
         scoped, samples_dropped_at_ingest = _canonical_lazy_peptides(peptides, config)
-        frame = scoped.collect()
+        frame = collect_peptides(scoped)
     elif peptide_table_ready(peptides, config):
         frame = peptides
     else:
@@ -154,15 +174,19 @@ def ingest_peptides(
     Raises
     ------
     ProteoForgeValidationError
-        If the table is empty or required columns are missing after harmonization.
+        If the table is empty, a required column is missing after
+        harmonization, the intensity column is not numeric, or a sample ID is
+        null.
+    ProteoForgeIOError
+        If a lazy table cannot be read.
     """
     samples_dropped_at_ingest: tuple[str, ...] = ()
     if isinstance(peptides, pl.LazyFrame):
         scoped, samples_dropped_at_ingest = _canonical_lazy_peptides(peptides, config)
         names = scoped.collect_schema().names()
-        frame = scoped.select(
-            [name for name in names if name in INPUT_PEPTIDE_COLUMNS]
-        ).collect()
+        frame = collect_peptides(
+            scoped.select([name for name in names if name in INPUT_PEPTIDE_COLUMNS])
+        )
         scope_prefiltered = True
     else:
         if peptide_table_ready(peptides, config):
@@ -173,6 +197,9 @@ def ingest_peptides(
             scope_prefiltered = False
         names = full.columns
         frame = full.select([name for name in names if name in INPUT_PEPTIDE_COLUMNS])
+        # Checked before any sample filter: a row without a sample ID belongs
+        # to no sample, so it cannot be scoped.
+        require_ids(frame, (SAMPLE_ID,))
         selected = list(config.selected_sample_ids)
         scoped = full.lazy().filter(pl.col(SAMPLE_ID).is_in(selected))
 
@@ -192,27 +219,62 @@ def ingest_peptides(
     )
 
 
+def collect_peptides(lf: pl.LazyFrame) -> pl.DataFrame:
+    """
+    Collect a lazy peptide table.
+
+    Raises
+    ------
+    ProteoForgeIOError
+        If Polars cannot read or parse the source of the table.
+    """
+    try:
+        return lf.collect()
+    except (pl.exceptions.PolarsError, OSError) as exc:
+        raise _unreadable(exc) from exc
+
+
+def _unreadable(exc: Exception) -> ProteoForgeIOError:
+    # Polars appends the query plan after the first line; the first line says
+    # what went wrong.
+    lines = str(exc).strip().splitlines()
+    detail = lines[0] if lines else type(exc).__name__
+    return ProteoForgeIOError(f"Cannot read the peptide table: {detail}")
+
+
 def _canonical_lazy_peptides(
     lf: pl.LazyFrame,
     config: Config,
 ) -> tuple[pl.LazyFrame, tuple[str, ...]]:
-    """Harmonize, scope, coerce, and resolve a lazy table without collecting it."""
-    if not frame_is_canonical_lazy(lf, config.column_map):
-        lf = harmonize_columns(lf, config.column_map)
-    names = lf.collect_schema().names()
+    """Harmonize, coerce, scope, and resolve a lazy table without collecting it."""
+    try:
+        if not frame_is_canonical_lazy(lf, config.column_map):
+            lf = harmonize_columns(lf, config.column_map)
+        schema = lf.collect_schema()
+    except (pl.exceptions.PolarsError, OSError) as exc:
+        raise _unreadable(exc) from exc
+    names = schema.names()
     _require_canonical_columns(names)
+    _require_numeric_intensity(schema[INTENSITY])
+    # IDs are cast before the sample filter: the filter compares them with the
+    # configured sample IDs, which are strings.
+    lf = lf.with_columns(_coerce_peptide_exprs(names))
     selected = config.selected_sample_ids
     present = _lazy_sample_ids(lf)
+    if None in present:
+        n_null = collect_peptides(lf.select(pl.col(SAMPLE_ID).null_count())).item()
+        raise _missing_id(SAMPLE_ID, int(n_null))
     samples_dropped_at_ingest = tuple(sorted(present - selected))
     lf = lf.filter(pl.col(SAMPLE_ID).is_in(list(selected)))
-    lf = lf.with_columns(_coerce_peptide_exprs(names))
     return resolve_protein_ids_lazy(lf), samples_dropped_at_ingest
 
 
 def _lazy_sample_ids(lf: pl.LazyFrame) -> frozenset[str]:
     """Collect unique sample IDs from a lazy scan (one column, small collect)."""
     return frozenset(
-        lf.select(pl.col(SAMPLE_ID).unique()).collect().get_column(SAMPLE_ID).to_list()
+        collect_peptides(lf.select(pl.col(SAMPLE_ID).unique()))
+        .get_column(SAMPLE_ID)
+        .to_list()
     )
 
 
@@ -220,9 +282,18 @@ def _prepare_eager_peptides(frame: pl.DataFrame, config: Config) -> pl.DataFrame
     if not frame_is_canonical(frame, config.column_map):
         frame = harmonize_columns(frame, config.column_map)
     _require_canonical_columns(frame.columns)
+    _require_numeric_intensity(frame.schema[INTENSITY])
+    # Cast first: resolving protein groups needs string protein IDs.
+    frame = frame.with_columns(_coerce_peptide_exprs(frame.columns))
     if protein_ids_need_resolution(frame):
         frame = resolve_protein_ids(frame)
-    return frame.with_columns(_coerce_peptide_exprs(frame.columns))
+    return frame
+
+
+def _has_input_dtypes(schema: Mapping[str, pl.DataType]) -> bool:
+    return all(
+        schema[name] == dtype for name, dtype in _INPUT_DTYPES.items() if name in schema
+    )
 
 
 def _require_canonical_columns(columns: Iterable[str]) -> None:
@@ -235,24 +306,40 @@ def _require_canonical_columns(columns: Iterable[str]) -> None:
         raise ProteoForgeValidationError(msg)
 
 
+def _require_numeric_intensity(dtype: pl.DataType) -> None:
+    if not dtype.is_numeric():
+        msg = (
+            f"Column '{INTENSITY}' must be numeric, but it holds {dtype} values. "
+            "Remove entries that are not numbers and impute missing values "
+            "before running ProteoForge."
+        )
+        raise ProteoForgeValidationError(msg)
+
+
 def _require_rows(frame: pl.DataFrame) -> None:
     if frame.is_empty():
         msg = "Peptide table is empty."
         raise ProteoForgeValidationError(msg)
 
 
+def require_ids(frame: pl.DataFrame, columns: tuple[str, ...]) -> None:
+    """Raise when one of the ID ``columns`` holds a null."""
+    counts = frame.select([pl.col(name).null_count() for name in columns]).row(0)
+    for name, n_null in zip(columns, counts, strict=True):
+        if n_null:
+            raise _missing_id(name, int(n_null))
+
+
+def _missing_id(column: str, n_null: int) -> ProteoForgeValidationError:
+    return ProteoForgeValidationError(
+        f"Column '{column}' has {n_null} row(s) without a value. Every row "
+        "needs a protein ID, a peptide ID, and a sample ID."
+    )
+
+
 def _coerce_peptide_exprs(columns: list[str]) -> list[pl.Expr]:
-    casts: list[pl.Expr] = [
-        pl.col(PROTEIN_ID).cast(pl.String),
-        pl.col(PEPTIDE_ID).cast(pl.String),
-        pl.col(SAMPLE_ID).cast(pl.String),
-        pl.col(INTENSITY).cast(pl.Float64),
+    return [
+        pl.col(name).cast(dtype)
+        for name, dtype in _INPUT_DTYPES.items()
+        if name in columns
     ]
-    if CONDITION in columns:
-        casts.append(pl.col(CONDITION).cast(pl.String))
-    for col in (IS_REAL, IS_COMPLETE_MISSING):
-        if col in columns:
-            casts.append(pl.col(col).cast(pl.Boolean))
-    if WEIGHT in columns:
-        casts.append(pl.col(WEIGHT).cast(pl.Float64))
-    return casts

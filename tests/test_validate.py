@@ -520,3 +520,249 @@ def test_prepare_lazy_frame_matches_eager(
     eager = prepare(minimal_peptides_frame, minimal_config)
     lazy = prepare(minimal_peptides_frame.lazy(), minimal_config)
     assert eager.peptides.equals(lazy.peptides)
+
+
+def _pipeline_tables(dataset) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
+    from proteoforge import assign_proteoforms, run_cluster, run_discordance
+
+    discordance = run_discordance(dataset, n_jobs=1)
+    clusters = run_cluster(dataset, discordance)
+    mapping = assign_proteoforms(dataset, discordance, clusters)
+    return discordance.table, clusters.table, mapping.table
+
+
+@pytest.mark.parametrize("lazy", [False, True], ids=["eager", "lazy"])
+def test_prepare_casts_ids_of_other_types_to_strings(
+    minimal_peptides_frame,
+    minimal_config,
+    lazy: bool,
+) -> None:
+    as_text = minimal_peptides_frame.with_columns(
+        pl.col("peptide_id").str.strip_prefix("PEP")
+    )
+    typed = as_text.with_columns(
+        pl.col("protein_id").cast(pl.Categorical),
+        pl.col("peptide_id").cast(pl.Int64),
+        pl.col("sample_id").cast(pl.Enum(["S1", "S2", "S3", "S4"])),
+        pl.col("intensity").cast(pl.Float32).cast(pl.Float64),
+    )
+    as_text = as_text.with_columns(
+        pl.col("intensity").cast(pl.Float32).cast(pl.Float64)
+    )
+    expected = prepare(as_text, minimal_config)
+
+    dataset = prepare(typed.lazy() if lazy else typed, minimal_config)
+
+    assert dataset.peptides.equals(expected.peptides)
+    assert dataset.carried_peptide_columns.schema == {
+        "protein_id": pl.String,
+        "peptide_id": pl.String,
+    }
+    for got, reference in zip(
+        _pipeline_tables(dataset), _pipeline_tables(expected), strict=True
+    ):
+        assert got.equals(reference)
+
+
+def test_prepare_from_delimited_file_keeps_ids_as_text(
+    minimal_config, tmp_path
+) -> None:
+    from proteoforge import prepare_from_parquet
+
+    rows = [
+        {
+            "protein_id": protein,
+            "peptide_id": f"00{peptide}",
+            "sample_id": f"0{sample}",
+            "intensity": 1000.0 + 10 * peptide + sample + 100 * (protein == "P2"),
+        }
+        for protein in ("P1", "P2")
+        for peptide in range(1, 5)
+        for sample in range(1, 5)
+    ]
+    path = tmp_path / "peptides.tsv"
+    pl.DataFrame(rows).write_csv(path, separator="\t")
+    config = minimal_config.replace(
+        conditions={"control": ("01", "02"), "treated": ("03", "04")}
+    )
+
+    dataset = prepare_from_parquet(path, config)
+
+    assert dataset.sample_ids == ("01", "02", "03", "04")
+    assert (
+        dataset.carried_peptide_columns.get_column("peptide_id").to_list()
+        == [
+            "001",
+            "002",
+            "003",
+            "004",
+        ]
+        * 2
+    )
+
+
+def test_prepare_from_delimited_file_reads_a_column_of_mixed_values(
+    minimal_config, tmp_path
+) -> None:
+    from proteoforge import prepare_from_parquet
+
+    # 128 rows: the last 18 values of "score" are text, beyond the 100 rows a
+    # reader would use to guess the column type.
+    rows = [
+        {
+            "protein_id": f"P{protein}",
+            "peptide_id": f"PEP{peptide}",
+            "sample_id": f"S{sample}",
+            "intensity": 1000.0 + 37 * protein + 10 * peptide + sample,
+        }
+        for protein in range(8)
+        for peptide in range(1, 5)
+        for sample in range(1, 5)
+    ]
+    table = pl.DataFrame(rows).with_row_index("row")
+    table = table.with_columns(
+        pl.when(pl.col("row") < 110)
+        .then(pl.col("row").cast(pl.String))
+        .otherwise(pl.lit("NA"))
+        .alias("score")
+    ).drop("row")
+    path = tmp_path / "peptides.csv"
+    table.write_csv(path)
+
+    with pytest.warns(ProteoForgeScopeWarning, match=r"\['score'\]"):
+        dataset = prepare_from_parquet(path, minimal_config)
+
+    assert dataset.n_peptides == 32
+    assert dataset.metadata["extra_columns_left_out"] == {
+        "score": "more than one value within a peptide"
+    }
+
+
+@pytest.mark.parametrize("column", ["protein_id", "peptide_id", "sample_id"])
+@pytest.mark.parametrize("lazy", [False, True], ids=["eager", "lazy"])
+def test_prepare_rejects_null_ids(
+    minimal_peptides_frame,
+    minimal_config,
+    column: str,
+    lazy: bool,
+) -> None:
+    frame = minimal_peptides_frame.with_columns(
+        pl.when(pl.int_range(pl.len()) < 2)
+        .then(None)
+        .otherwise(pl.col(column))
+        .alias(column)
+    )
+    with pytest.raises(
+        ProteoForgeValidationError,
+        match=rf"Column '{column}' has 2 row\(s\) without a value",
+    ):
+        prepare(frame.lazy() if lazy else frame, minimal_config)
+
+
+@pytest.mark.parametrize("lazy", [False, True], ids=["eager", "lazy"])
+def test_prepare_rejects_non_numeric_intensity(
+    minimal_peptides_frame,
+    minimal_config,
+    lazy: bool,
+) -> None:
+    frame = minimal_peptides_frame.with_columns(
+        pl.when(pl.int_range(pl.len()) == 0)
+        .then(pl.lit("NA"))
+        .otherwise(pl.col("intensity").cast(pl.String))
+        .alias("intensity")
+    )
+    with pytest.raises(
+        ProteoForgeValidationError,
+        match=r"Column 'intensity' must be numeric, but it holds String values",
+    ):
+        prepare(frame.lazy() if lazy else frame, minimal_config)
+
+
+def test_prepare_reports_a_table_that_cannot_be_read(minimal_config, tmp_path) -> None:
+    from proteoforge import ProteoForgeIOError
+
+    # A scan that guesses types from the first rows fails on the last line.
+    lines = ["protein_id,peptide_id,sample_id,intensity"]
+    lines += [
+        f"P{protein},PEP{peptide},S{sample},{1000 + 10 * peptide + sample}"
+        for protein in range(8)
+        for peptide in range(1, 5)
+        for sample in range(1, 5)
+    ]
+    lines[-1] = "P7,PEP4,S4,not-a-number"
+    path = tmp_path / "peptides.csv"
+    path.write_text("\n".join(lines) + "\n")
+
+    with pytest.raises(ProteoForgeIOError, match="Cannot read the peptide table"):
+        prepare(pl.scan_csv(path), minimal_config)
+
+
+def test_prepare_rejects_column_map_target_that_already_exists(
+    minimal_peptides_frame,
+    minimal_config,
+) -> None:
+    frame = minimal_peptides_frame.rename({"protein_id": "Protein"}).with_columns(
+        pl.lit("other").alias("protein_id")
+    )
+    column_map = replace(minimal_config.column_map, protein_id="Protein")
+    with pytest.raises(
+        ProteoForgeValidationError,
+        match="maps 'Protein' to 'protein_id', but the table already has",
+    ):
+        prepare(frame, minimal_config.replace(column_map=column_map))
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        lambda folder: pl.scan_parquet(folder / "missing.parquet"),
+        lambda folder: pl.LazyFrame({"protein_id": ["P1"]}).select("no_such_column"),
+    ],
+    ids=["missing-file", "broken-query"],
+)
+def test_prepare_reports_a_lazy_table_without_a_readable_schema(
+    minimal_config, tmp_path, broken
+) -> None:
+    from proteoforge import ProteoForgeIOError
+
+    with pytest.raises(ProteoForgeIOError, match="Cannot read the peptide table"):
+        prepare(broken(tmp_path), minimal_config)
+
+
+@pytest.mark.parametrize("lazy", [False, True], ids=["eager", "lazy"])
+def test_prepare_rejects_peptide_without_a_row_for_every_sample(
+    minimal_peptides_frame,
+    minimal_config,
+    lazy: bool,
+) -> None:
+    frame = minimal_peptides_frame.filter(
+        ~(
+            (pl.col("protein_id") == "P22222")
+            & (pl.col("peptide_id") == "PEP2")
+            & pl.col("sample_id").is_in(["S3", "S4"])
+        )
+    )
+    with pytest.raises(
+        ProteoForgeValidationError,
+        match=(
+            r"1 peptide\(s\) have no row for at least one of the 4 configured "
+            r"samples\. Examples: \['P22222/PEP2 \(2 of 4\)'\]"
+        ),
+    ):
+        prepare(frame.lazy() if lazy else frame, minimal_config)
+
+
+def test_prepare_accepts_peptide_missing_from_an_unconfigured_sample(
+    minimal_peptides_frame,
+    minimal_config,
+) -> None:
+    other_sample = minimal_peptides_frame.filter(
+        (pl.col("sample_id") == "S1") & (pl.col("peptide_id") != "PEP2")
+    ).with_columns(pl.lit("S9").alias("sample_id"))
+
+    with pytest.warns(ProteoForgeScopeWarning, match="Dropping 1 sample"):
+        dataset = prepare(
+            pl.concat([minimal_peptides_frame, other_sample]), minimal_config
+        )
+
+    assert dataset.n_peptides == 8

@@ -328,3 +328,51 @@ def test_config_from_yaml_rejects_invalid_yaml() -> None:
         match=r"Config is not valid YAML: .* at line 2, column 1\.",
     ):
         Config.from_yaml("control_condition: [unclosed\n")
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "message"),
+    [
+        ("fdr", "high", "Config value 'fdr' must be a number, got 'high'"),
+        ("min_peptides", "many", "Config value 'min_peptides' must be an integer"),
+        ("min_peptides", None, "Config value 'min_peptides' must be an integer"),
+        ("n_jobs", [2], "Config value 'n_jobs' must be an integer"),
+        ("input_is_log2", "false", "'input_is_log2' must be true or false"),
+        ("cluster_max_clusters", "two", "cluster_max_clusters must be an integer"),
+        ("column_map", "Protein", "column_map must be a mapping"),
+        ("column_map", {"protein": "Protein"}, r"unknown key\(s\) \['protein'\]"),
+    ],
+    ids=[
+        "text-for-number",
+        "text-for-integer",
+        "null-for-integer",
+        "list-for-integer",
+        "text-for-boolean",
+        "text-for-optional-integer",
+        "text-for-column-map",
+        "unknown-column-map-key",
+    ],
+)
+def test_config_from_dict_names_the_key_with_a_wrong_value(
+    key: str, value: object, message: str
+) -> None:
+    data = {
+        "control_condition": "control",
+        "conditions": {"control": ["S1", "S2"], "treated": ["S3", "S4"]},
+        key: value,
+    }
+    with pytest.raises(ProteoForgeValidationError, match=message):
+        Config.from_dict(data)
+
+
+def test_config_from_dict_accepts_numbers_written_as_text() -> None:
+    config = Config.from_dict(
+        {
+            "control_condition": "control",
+            "conditions": {"control": ["S1", "S2"], "treated": ["S3", "S4"]},
+            "fdr": "0.01",
+            "min_peptides": "5",
+        }
+    )
+    assert config.fdr == 0.01
+    assert config.min_peptides == 5

@@ -27,7 +27,9 @@ def read_peptides(
     ``sample_id``, and ``intensity`` via ``config.column_map``. Supported file
     types: Parquet, CSV, TSV. Every column of the file is read, so
     :func:`~proteoforge.prepare.prepare` can carry the extra ones; rows are
-    restricted to the samples in ``config.conditions``.
+    restricted to the samples in ``config.conditions``. In a CSV or TSV file
+    the ID columns are read as text and every other column gets the type that
+    fits all of its rows.
 
     Parameters
     ----------
@@ -54,7 +56,7 @@ def read_peptides(
         msg = f"Peptide file not found: {file_path}"
         raise ProteoForgeIOError(msg)
 
-    return materialize_peptide_table(_scan_peptide_file(file_path), config)[0]
+    return materialize_peptide_table(_scan_peptide_file(file_path, config), config)[0]
 
 
 def peptides_from_frame(frame: pl.DataFrame, config: Config) -> pl.DataFrame:
@@ -90,32 +92,63 @@ def file_sha256(path: Path) -> str:
         return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
-def _scan_peptide_file(path: Path) -> pl.LazyFrame:
+def _scan_peptide_file(path: Path, config: Config) -> pl.LazyFrame:
     """
-    Lazy-scan a peptide file. No column is read until the scan is collected.
+    Lazy-scan a peptide file.
+
+    A Parquet file is not read until the scan is collected. A CSV or TSV file
+    is parsed once here to find its column types (:func:`_scan_delimited`).
 
     Raises
     ------
     ProteoForgeIOError
         If the extension is not ``.parquet``, ``.csv``, or ``.tsv``, or the
-        file's column names cannot be read.
+        file's columns cannot be read.
     """
     suffix = path.suffix.lower()
-    if suffix == ".parquet":
-        lf = pl.scan_parquet(path)
-    elif suffix in {".csv"}:
-        lf = pl.scan_csv(path)
-    elif suffix in {".tsv", ".txt"}:
-        lf = pl.scan_csv(path, separator="\t")
-    else:
+    if suffix not in {".parquet", ".csv", ".tsv", ".txt"}:
         msg = (
             f"Unsupported peptide file extension '{suffix}'. "
             "Use .parquet, .csv, or .tsv."
         )
         raise ProteoForgeIOError(msg)
     try:
+        if suffix == ".parquet":
+            lf = pl.scan_parquet(path)
+        else:
+            lf = _scan_delimited(path, "," if suffix == ".csv" else "\t", config)
         lf.collect_schema()
     except (pl.exceptions.PolarsError, OSError) as exc:
-        msg = f"Cannot read peptide file {path}: {exc}"
+        detail = str(exc).strip().splitlines()
+        msg = f"Cannot read peptide file {path}: {detail[0] if detail else exc!r}"
         raise ProteoForgeIOError(msg) from exc
     return lf
+
+
+def _scan_delimited(path: Path, separator: str, config: Config) -> pl.LazyFrame:
+    """
+    Scan a delimited text file with column types taken from the whole file.
+
+    The ID and condition columns named in ``config.column_map`` are read as
+    text, so an ID such as ``007`` keeps its zeros. Every other column gets the
+    type that fits all of its rows: a type guessed from the first rows fails
+    on a later value such as ``NA``, even in a column the engine never reads.
+    """
+    header = (
+        pl.scan_csv(path, separator=separator, infer_schema=False)
+        .collect_schema()
+        .names()
+    )
+    column_map = config.column_map
+    text_columns = {
+        column_map.protein_id,
+        column_map.peptide_id,
+        column_map.sample_id,
+        column_map.condition,
+    }
+    return pl.scan_csv(
+        path,
+        separator=separator,
+        infer_schema_length=None,
+        schema_overrides={name: pl.String for name in header if name in text_columns},
+    )

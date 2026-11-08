@@ -27,7 +27,7 @@
 </p>
 
 > [!NOTE]
-> All four stages of the published method ship today as separate calls: `prepare()`, `run_discordance()`, `run_cluster()`, and `assign_proteoforms()`. A single `discover()` call and a command-line workflow are planned. The package is pre-1.0, and the API can still change.
+> All four stages of the published method ship today as separate calls: `prepare()`, `run_discordance()`, `run_cluster()`, and `assign_proteoforms()`. `save_results()` writes their results to a folder, and `proteoforge run` does all of it from the command line. A single `discover()` call is planned. The package is pre-1.0, and the API can still change.
 
 ProteoForge finds differential proteoforms in bottom-up proteomics data. Protein by protein, it tests which peptides change across conditions differently from their sibling peptides, clusters peptides with similar condition profiles, and assigns each peptide to a differential proteoform (dPF):
 
@@ -144,7 +144,7 @@ correction_within: bonferroni
 correction_global: fdr_bh
 ```
 
-The peptide table is in long format, one row per peptide and sample, with columns for protein, peptide, sample, and intensity; `Config.column_map` maps your column names onto these. Intensities must be imputed: `prepare()` rejects a null, NaN, or infinite value. Each condition needs at least two samples.
+The peptide table is in long format, one row per peptide and sample, with columns for protein, peptide, sample, and intensity; `Config.column_map` maps your column names onto these. Intensities must be imputed: `prepare()` rejects a null, NaN, or infinite value, and a peptide that has no row for one of the configured samples. Each condition needs at least two samples.
 
 `prepare()` leaves out, with a warning, the samples that are not in the config and the proteins with fewer than `min_peptides` peptides (default 4). `dataset.dropped_proteins` lists those proteins with their peptide counts. Every other column of the table is carried: a column with one value per protein goes to `dataset.carried_protein_columns`, and a column with one value per peptide, such as a sequence or a start position, goes to `dataset.carried_peptide_columns`. A column that varies between the samples of a peptide is left out and named in a warning. `help(proteoforge.prepare)` lists every rule.
 

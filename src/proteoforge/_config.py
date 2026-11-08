@@ -22,7 +22,55 @@ def _optional_int(value: object) -> int | None:
     if isinstance(value, bool) or not isinstance(value, (int, float, str)):
         msg = "cluster_max_clusters must be an integer or null."
         raise ProteoForgeValidationError(msg)
-    return int(value)
+    try:
+        return int(value)
+    except ValueError:
+        msg = f"cluster_max_clusters must be an integer or null, got {value!r}."
+        raise ProteoForgeValidationError(msg) from None
+
+
+def _as_int(data: dict[str, Any], key: str, default: int) -> int:
+    value = data.get(key, default)
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        msg = f"Config value '{key}' must be an integer, got {value!r}."
+        raise ProteoForgeValidationError(msg) from None
+
+
+def _as_float(data: dict[str, Any], key: str, default: float) -> float:
+    value = data.get(key, default)
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        msg = f"Config value '{key}' must be a number, got {value!r}."
+        raise ProteoForgeValidationError(msg) from None
+
+
+def _as_bool(data: dict[str, Any], key: str, default: bool) -> bool:
+    # bool() would turn any non-empty text, "false" included, into True.
+    value = data.get(key, default)
+    if not isinstance(value, bool):
+        msg = f"Config value '{key}' must be true or false, got {value!r}."
+        raise ProteoForgeValidationError(msg)
+    return value
+
+
+def _as_column_map(value: object) -> ColumnMap:
+    if isinstance(value, ColumnMap):
+        return value
+    names = sorted(ColumnMap.__dataclass_fields__)
+    if not isinstance(value, dict):
+        msg = (
+            "column_map must be a mapping from ProteoForge column names to the "
+            f"names in your table, got {type(value).__name__}. Keys: {names}."
+        )
+        raise ProteoForgeValidationError(msg)
+    unknown = sorted(str(key) for key in value if key not in names)
+    if unknown:
+        msg = f"column_map has unknown key(s) {unknown}. Keys: {names}."
+        raise ProteoForgeValidationError(msg)
+    return ColumnMap(**{key: str(name) for key, name in value.items()})
 
 
 _VALID_LINKAGE_METHODS: frozenset[str] = frozenset({"ward"})
@@ -208,12 +256,7 @@ class Config:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Self:
         """Construct from a dictionary (e.g. parsed YAML)."""
-        column_map_data = data.get("column_map", {})
-        column_map = (
-            column_map_data
-            if isinstance(column_map_data, ColumnMap)
-            else ColumnMap(**column_map_data)
-        )
+        column_map = _as_column_map(data.get("column_map", {}))
         conditions_raw = data.get("conditions")
         if conditions_raw is None:
             msg = (
@@ -249,20 +292,20 @@ class Config:
         return cls(
             control_condition=str(data["control_condition"]),
             conditions=conditions,
-            min_peptides=int(data.get("min_peptides", 4)),
-            input_is_log2=bool(data.get("input_is_log2", False)),
+            min_peptides=_as_int(data, "min_peptides", 4),
+            input_is_log2=_as_bool(data, "input_is_log2", False),
             column_map=column_map,
             model=data.get("model", "rlm"),
-            fdr=float(data.get("fdr", 0.001)),
+            fdr=_as_float(data, "fdr", 0.001),
             linkage=str(data.get("linkage", "ward")),
             cut=data.get("cut", "hybrid_outlier"),
-            cluster_min_clusters=int(data.get("cluster_min_clusters", 1)),
+            cluster_min_clusters=_as_int(data, "cluster_min_clusters", 1),
             cluster_max_clusters=_optional_int(data.get("cluster_max_clusters")),
-            fixed_n_clusters=int(data.get("fixed_n_clusters", 2)),
-            hybrid_outlier_threshold=float(data.get("hybrid_outlier_threshold", 0.05)),
-            cluster_min_peptides=int(data.get("cluster_min_peptides", 2)),
-            n_jobs=int(data.get("n_jobs", -1)),
-            wls_biological_weight=float(data.get("wls_biological_weight", 0.5)),
+            fixed_n_clusters=_as_int(data, "fixed_n_clusters", 2),
+            hybrid_outlier_threshold=_as_float(data, "hybrid_outlier_threshold", 0.05),
+            cluster_min_peptides=_as_int(data, "cluster_min_peptides", 2),
+            n_jobs=_as_int(data, "n_jobs", -1),
+            wls_biological_weight=_as_float(data, "wls_biological_weight", 0.5),
             correction_within=str(data.get("correction_within", "bonferroni")),
             correction_global=str(data.get("correction_global", "fdr_bh")),
         )

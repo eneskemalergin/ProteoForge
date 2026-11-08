@@ -127,3 +127,22 @@ def test_materialize_peptide_table_alias(minimal_config) -> None:
     cfg = minimal_config.replace(column_map=column_map)
     harmonized = materialize_peptide_table(frame, cfg)[0]
     assert "protein_id" in harmonized.columns
+
+
+def test_read_peptides_reads_delimited_ids_as_text(minimal_config, tmp_path) -> None:
+    path = tmp_path / "peptides.csv"
+    path.write_text(
+        "protein_id,peptide_id,sample_id,intensity,note\n"
+        + "".join(f"7,00{i},S{i},{i}.5,{i}\n" for i in range(1, 5))
+    )
+
+    read = read_peptides(path, minimal_config)
+
+    assert read.schema == {
+        "protein_id": pl.String,
+        "peptide_id": pl.String,
+        "sample_id": pl.String,
+        "intensity": pl.Float64,
+        "note": pl.Int64,
+    }
+    assert read.get_column("peptide_id").to_list() == ["001", "002", "003", "004"]

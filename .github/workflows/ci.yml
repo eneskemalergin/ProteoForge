@@ -256,6 +256,61 @@ jobs:
           print('proteoforge', pf.__version__, 'from', pf.__file__)
           "
 
+      - name: Run the command from the installed wheel
+        # The console script, the YAML and Parquet readers, the four stages,
+        # and the results writer, with nothing but the wheel's dependencies.
+        run: |
+          cd "$RUNNER_TEMP"
+          "$RUNNER_TEMP/smoke/bin/python" - <<'PY'
+          from pathlib import Path
+
+          import numpy as np
+          import polars as pl
+
+          rng = np.random.default_rng(0)
+          rows = [
+              {
+                  "protein_id": f"P{protein}",
+                  "peptide_id": f"PEP{peptide}",
+                  "sample_id": f"S{sample}",
+                  "intensity": 1000.0 + 50.0 * peptide + rng.uniform(-20.0, 20.0),
+              }
+              for protein in range(2)
+              for peptide in range(4)
+              for sample in range(1, 7)
+          ]
+          pl.DataFrame(rows).write_parquet("peptides.parquet")
+          Path("config.yaml").write_text(
+              "control_condition: control\n"
+              "conditions:\n  control: [S1, S2, S3]\n  treated: [S4, S5, S6]\n"
+          )
+          PY
+          "$RUNNER_TEMP/smoke/bin/proteoforge" --version
+          "$RUNNER_TEMP/smoke/bin/proteoforge" run peptides.parquet --config config.yaml --out results
+          "$RUNNER_TEMP/smoke/bin/python" - <<'PY'
+          import json
+          from pathlib import Path
+
+          import polars as pl
+          import proteoforge as pf
+
+          expected = [
+              "config.yaml",
+              "peptides.parquet",
+              "peptides.tsv",
+              "proteins.parquet",
+              "proteins.tsv",
+              "run.json",
+          ]
+          assert sorted(path.name for path in Path("results").iterdir()) == expected
+          record = json.loads(Path("results/run.json").read_text())
+          assert record["proteoforge_version"] == pf.__version__, record
+          assert record["mapping"]["n_peptides"] == 8, record
+          assert pl.read_parquet("results/peptides.parquet").height == 8
+          assert pf.Config.from_yaml_path("results/config.yaml").control_condition == "control"
+          print("results folder written by proteoforge", record["proteoforge_version"])
+          PY
+
   audit:
     name: Runtime dependency audit
     runs-on: ubuntu-24.04

@@ -54,6 +54,8 @@ def prepare(
     ProteoForgeValidationError
         If the input breaks one of the rules under Notes, or normalization
         fails.
+    ProteoForgeIOError
+        If a lazy table cannot be read.
 
     Warns
     -----
@@ -65,9 +67,9 @@ def prepare(
     -----
     Columns. Source names are mapped to these through ``config.column_map``.
 
-    - Required: ``protein_id``, ``peptide_id``, and ``sample_id`` (cast to
-      string), and ``intensity`` (cast to float64). Intensities are raw unless
-      ``config.input_is_log2`` is true.
+    - Required: ``protein_id``, ``peptide_id``, and ``sample_id`` of any type
+      (cast to string), and a numeric ``intensity`` (cast to float64).
+      Intensities are raw unless ``config.input_is_log2`` is true.
     - Optional: the boolean masks ``is_real`` and ``is_complete_missing``, or a
       float ``weight``. ``model="wls"`` needs the two masks or the weight.
     - A ``condition`` column is ignored. Conditions come from
@@ -77,10 +79,15 @@ def prepare(
 
     Rejected with ``ProteoForgeValidationError``:
 
-    - a missing required column, or an empty table;
+    - a missing required column, an empty table, or a column that
+      ``config.column_map`` would rename to the name of another column;
+    - a row without a protein, peptide, or sample ID;
+    - an ``intensity`` column that is not numeric;
     - two rows with the same ``(protein_id, peptide_id, sample_id)``;
-    - a null, NaN, or infinite intensity (impute before calling), and a zero
-      or negative intensity when ``config.input_is_log2`` is false;
+    - a null, NaN, or infinite intensity, and a peptide without a row for one
+      of the configured samples: both are missing values, so impute before
+      calling;
+    - a zero or negative intensity when ``config.input_is_log2`` is false;
     - a sample in ``config.conditions`` that the table does not hold, fewer
       than two conditions, or a condition with fewer than two samples;
     - an extra column with the name of a result column, such as ``dpf_id``;
@@ -123,6 +130,10 @@ def prepare_from_parquet(
     ``prepare`` when starting from a file path. The input rules are those of
     :func:`prepare`.
 
+    A CSV or TSV file is parsed once more than a Parquet file, to find the
+    type of each column from all of its rows. Its ID columns are read as text,
+    so an ID such as ``007`` keeps its zeros.
+
     Parameters
     ----------
     path
@@ -142,7 +153,8 @@ def prepare_from_parquet(
     Raises
     ------
     ProteoForgeIOError
-        If ``path`` is missing or has an unsupported extension.
+        If ``path`` is missing, has an unsupported extension, or cannot be
+        read.
     ProteoForgeValidationError
         If the input breaks one of the rules of :func:`prepare`.
 
@@ -156,7 +168,7 @@ def prepare_from_parquet(
         msg = f"Peptide file not found: {file_path}"
         raise ProteoForgeIOError(msg)
     dataset = validate_and_prepare(
-        _scan_peptide_file(file_path), config, provenance=provenance
+        _scan_peptide_file(file_path, config), config, provenance=provenance
     )
     source = {"input_file": file_path.name, "input_sha256": file_sha256(file_path)}
     return replace(dataset, metadata={**dataset.metadata, **source})
