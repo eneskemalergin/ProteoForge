@@ -1,9 +1,5 @@
 """Internal clustering primitives."""
 
-from proteoforge.clustering._protocol import (
-    ClusterCut,
-    ProfileBuilder,
-    ProteinProfileBlock,
-)
+from proteoforge.clustering._protocol import ClusterCut, ProteinProfileBlock
 
-__all__ = ["ClusterCut", "ProfileBuilder", "ProteinProfileBlock"]
+__all__ = ["ClusterCut", "ProteinProfileBlock"]

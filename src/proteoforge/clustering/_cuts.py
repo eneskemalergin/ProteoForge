@@ -22,10 +22,10 @@ def _max_clusters_arg(max_clusters: int | None, n_samples: int) -> int:
 
 
 @dataclass(frozen=True)
-class DynamicTreeCut:
-    """Fast dendrogram cut based on merge-distance acceleration."""
+class ElbowCut:
+    """Cut where the merge distance accelerates most, the elbow of the tree."""
 
-    name: str = "dynamic_tree"
+    name: str = "elbow"
 
     def cut(
         self,
@@ -37,7 +37,7 @@ class DynamicTreeCut:
     ) -> npt.NDArray[np.intp]:
         del condensed_dist
         return np.asarray(
-            dynamic_tree_labels_numba(
+            elbow_labels_numba(
                 np.asarray(linkage_matrix, dtype=np.float64),
                 n_samples,
                 config.cluster_min_clusters,
@@ -48,10 +48,10 @@ class DynamicTreeCut:
 
 
 @dataclass(frozen=True)
-class FixedHeightCut:
+class FixedCountCut:
     """Fixed cluster count from ``config.fixed_n_clusters``."""
 
-    name: str = "fixed_height"
+    name: str = "fixed_count"
 
     def cut(
         self,
@@ -73,7 +73,7 @@ class FixedHeightCut:
 @dataclass(frozen=True)
 class HybridOutlierCut:
     """
-    Dendrogram cut followed by low-silhouette singleton isolation.
+    Elbow cut followed by low-silhouette singleton isolation.
 
     Avoids a sklearn runtime dependency while matching reference hybrid behavior.
     """
@@ -88,7 +88,7 @@ class HybridOutlierCut:
         n_samples: int,
         config: Config,
     ) -> npt.NDArray[np.intp]:
-        initial = DynamicTreeCut().cut(
+        initial = ElbowCut().cut(
             linkage_matrix,
             condensed_dist,
             n_samples=n_samples,
@@ -141,18 +141,18 @@ def relabel_hybrid_outliers(
 
 def select_cut_strategy(
     name: str,
-) -> DynamicTreeCut | FixedHeightCut | HybridOutlierCut:
+) -> ElbowCut | FixedCountCut | HybridOutlierCut:
     """
     Return the cut strategy for a config ``cut`` name.
 
     Parameters
     ----------
     name
-        One of ``dynamic_tree``, ``fixed_height``, or ``hybrid_outlier``.
+        One of ``elbow``, ``fixed_count``, or ``hybrid_outlier``.
 
     Returns
     -------
-    DynamicTreeCut, FixedHeightCut, or HybridOutlierCut
+    ElbowCut, FixedCountCut, or HybridOutlierCut
         Matching cut implementation.
 
     Raises
@@ -162,11 +162,11 @@ def select_cut_strategy(
     """
     if name == "hybrid_outlier":
         return HybridOutlierCut()
-    if name == "dynamic_tree":
-        return DynamicTreeCut()
-    if name == "fixed_height":
-        return FixedHeightCut()
-    valid = ["dynamic_tree", "fixed_height", "hybrid_outlier"]
+    if name == "elbow":
+        return ElbowCut()
+    if name == "fixed_count":
+        return FixedCountCut()
+    valid = ["elbow", "fixed_count", "hybrid_outlier"]
     msg = f"cut '{name}' is not supported. Valid: {valid}."
     raise ProteoForgeValidationError(msg)
 
@@ -211,7 +211,7 @@ def dendrogram_cluster_count_numba(
 
 
 @njit(cache=True)
-def dynamic_tree_labels_numba(
+def elbow_labels_numba(
     linkage: npt.NDArray[np.float64],
     n_samples: int,
     min_clusters: int,

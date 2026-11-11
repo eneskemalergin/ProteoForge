@@ -257,9 +257,3 @@ def test_top_level_api_exports_p_adjust() -> None:
     assert pf.p_adjust is p_adjust
     assert pf.p_adjust_by_group is p_adjust_by_group
     assert pf.VALID_METHODS is VALID_METHODS
-
-
-def test_legacy_correction_shim() -> None:
-    from proteoforge._correction import p_adjust as shim_adjust
-
-    np.testing.assert_array_equal(shim_adjust(P, "none"), P)

@@ -10,7 +10,6 @@ if TYPE_CHECKING:
     import numpy.typing as npt
 
     from proteoforge._config import Config
-    from proteoforge.types import DiscordanceResult, PreparedDataset
 
 
 @dataclass(frozen=True)
@@ -47,31 +46,6 @@ class ProteinProfileBlock:
     def n_conditions(self) -> int:
         """Number of profile columns."""
         return len(self.condition_levels)
-
-
-class ProfileBuilder(Protocol):
-    """Build per-protein condition profile blocks for clustering."""
-
-    def build_blocks(
-        self,
-        prepared: PreparedDataset,
-        discordance: DiscordanceResult,
-    ) -> list[ProteinProfileBlock]:
-        """
-        Return profile blocks for every protein in the prepared scope.
-
-        Parameters
-        ----------
-        prepared
-            Normalized handoff from :func:`proteoforge.prepare.prepare`.
-        discordance
-            Discordance result from :func:`proteoforge.discordance.run_discordance`.
-
-        Returns
-        -------
-        list of ProteinProfileBlock
-            Blocks sorted by protein ID.
-        """
 
 
 class ClusterCut(Protocol):

@@ -17,8 +17,8 @@ from proteoforge import (
     run_cluster,
 )
 from proteoforge.clustering._cuts import (
-    DynamicTreeCut,
-    FixedHeightCut,
+    ElbowCut,
+    FixedCountCut,
     select_cut_strategy,
 )
 from proteoforge.clustering._distance import euclidean_condensed
@@ -79,7 +79,7 @@ def test_discordance_result_validates_table_columns() -> None:
 
 def test_assign_proteoforms_rejects_config_mismatch() -> None:
     config_a = _config()
-    config_b = _config(cut="dynamic_tree")
+    config_b = _config(cut="elbow")
     prepared = PreparedDataset(
         config=config_a,
         peptides=pl.DataFrame(
@@ -165,34 +165,34 @@ def test_run_cluster_single_peptide_assigns_one_cluster() -> None:
     assert cluster.table.get_column(CLUSTER_ID).to_list() == [1]
 
 
-def test_dynamic_tree_and_fixed_height_cuts() -> None:
+def test_elbow_and_fixed_count_cuts() -> None:
     profiles = np.asarray([[0.0], [1.0], [2.0], [10.0]])
     distances = euclidean_condensed(profiles)
     linkage_matrix = ward_linkage(distances, n_samples=4)
     config = Config(
         control_condition="control",
         conditions={"control": ("S1", "S2"), "treated": ("S3", "S4")},
-        cut="dynamic_tree",
+        cut="elbow",
         fixed_n_clusters=2,
     )
-    dynamic = DynamicTreeCut().cut(
+    elbow = ElbowCut().cut(
         linkage_matrix,
         distances,
         n_samples=4,
         config=config,
     )
-    assert dynamic.shape == (4,)
+    assert elbow.shape == (4,)
 
-    fixed = FixedHeightCut().cut(
+    fixed = FixedCountCut().cut(
         linkage_matrix,
         distances,
         n_samples=4,
-        config=config.replace(cut="fixed_height"),
+        config=config.replace(cut="fixed_count"),
     )
     assert len(np.unique(fixed)) == 2
 
-    assert select_cut_strategy("dynamic_tree").name == "dynamic_tree"
-    assert select_cut_strategy("fixed_height").name == "fixed_height"
+    assert select_cut_strategy("elbow").name == "elbow"
+    assert select_cut_strategy("fixed_count").name == "fixed_count"
 
 
 def test_euclidean_and_ward_match_scipy_oracles() -> None:
@@ -267,7 +267,7 @@ def test_build_profile_blocks_rejects_config_mismatch() -> None:
     from proteoforge.clustering._profiles import build_profile_blocks
 
     config_a = _config()
-    config_b = _config(cut="dynamic_tree")
+    config_b = _config(cut="elbow")
     prepared = PreparedDataset(
         config=config_a,
         peptides=pl.DataFrame(

@@ -1,4 +1,4 @@
-"""Tests for design file I/O."""
+"""Tests for design tables."""
 
 from __future__ import annotations
 
@@ -6,12 +6,19 @@ import polars as pl
 import pytest
 
 from proteoforge._exceptions import ProteoForgeValidationError
-from proteoforge.io import design_from_frame, read_design
+from proteoforge.io import design_from_frame
 
 
-def test_read_design_from_fixture(fixtures_dir) -> None:
-    with pytest.warns(DeprecationWarning, match="read_design\\(\\) is deprecated"):
-        design = read_design(fixtures_dir / "minimal_design.csv")
+def test_design_from_frame_keeps_sample_order_and_groups_by_condition() -> None:
+    frame = pl.DataFrame(
+        {
+            "sample_id": ["S1", "S2", "S3", "S4"],
+            "condition": ["control", "control", "treated", "treated"],
+        }
+    )
+
+    design = design_from_frame(frame)
+
     assert design.sample_ids == ("S1", "S2", "S3", "S4")
     assert design.condition_to_samples["control"] == ("S1", "S2")
 

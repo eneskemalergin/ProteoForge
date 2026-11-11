@@ -6,7 +6,9 @@ from importlib.metadata import PackageNotFoundError, version
 
 from proteoforge._config import Config
 from proteoforge._exceptions import (
+    ProteoForgeError,
     ProteoForgeIOError,
+    ProteoForgeParallelFallbackWarning,
     ProteoForgeScopeWarning,
     ProteoForgeValidationError,
 )
@@ -20,6 +22,7 @@ from proteoforge.cluster import (
 from proteoforge.correction import VALID_METHODS, p_adjust, p_adjust_by_group
 from proteoforge.discordance import DiscordanceResult, run_discordance
 from proteoforge.fixture import FixtureBundle, load_fixture_bundle
+from proteoforge.io import read_peptides, read_provenance
 from proteoforge.prepare import prepare, prepare_from_parquet, validate_and_prepare
 from proteoforge.types import ColumnMap, DesignTable, PreparedDataset
 
@@ -37,7 +40,9 @@ __all__ = [
     "DiscordanceResult",
     "FixtureBundle",
     "PreparedDataset",
+    "ProteoForgeError",
     "ProteoForgeIOError",
+    "ProteoForgeParallelFallbackWarning",
     "ProteoForgeScopeWarning",
     "ProteoForgeValidationError",
     "ProteoformMappingResult",
@@ -48,6 +53,8 @@ __all__ = [
     "p_adjust_by_group",
     "prepare",
     "prepare_from_parquet",
+    "read_peptides",
+    "read_provenance",
     "run_cluster",
     "run_discordance",
     "save_results",

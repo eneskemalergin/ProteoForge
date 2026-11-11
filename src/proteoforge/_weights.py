@@ -17,8 +17,6 @@ if TYPE_CHECKING:
 MEASURED_WEIGHT: float = 1.0
 SPARSE_IMPUTED_WEIGHT: float = 1e-5
 
-_WLS_MODELS: frozenset[str] = frozenset({"wls", "ebayes"})
-
 
 def imputation_weights(
     is_real: npt.NDArray[np.bool_],
@@ -91,9 +89,9 @@ def row_weights(
     Returns
     -------
     np.ndarray or None
-        Per-row weights for WLS and eBayes, otherwise ``None``.
+        Per-row weights for WLS, otherwise ``None``.
     """
-    if config.model not in _WLS_MODELS:
+    if config.model != "wls":
         return None
     if WEIGHT in frame.columns:
         return frame.get_column(WEIGHT).to_numpy().astype(np.float64, copy=False)

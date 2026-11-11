@@ -10,10 +10,10 @@ from typing import Any, Literal, Self
 from proteoforge._exceptions import ProteoForgeIOError, ProteoForgeValidationError
 from proteoforge.types import ColumnMap, DesignTable
 
-ModelName = Literal["rlm", "wls", "ebayes"]
-CutMethod = Literal["hybrid_outlier", "fixed_height", "dynamic_tree"]
+ModelName = Literal["rlm", "wls"]
+CutMethod = Literal["hybrid_outlier", "fixed_count", "elbow"]
 
-_LOADABLE_MODELS: frozenset[str] = frozenset({"rlm", "wls"})
+_VALID_MODELS: frozenset[str] = frozenset({"rlm", "wls"})
 
 
 def _optional_int(value: object) -> int | None:
@@ -75,7 +75,7 @@ def _as_column_map(value: object) -> ColumnMap:
 
 _VALID_LINKAGE_METHODS: frozenset[str] = frozenset({"ward"})
 _VALID_CUT_STRATEGIES: frozenset[str] = frozenset(
-    {"hybrid_outlier", "fixed_height", "dynamic_tree"}
+    {"hybrid_outlier", "fixed_count", "elbow"}
 )
 
 
@@ -165,14 +165,9 @@ class Config:
         if not 0.0 < self.wls_biological_weight <= 1.0:
             msg = "wls_biological_weight must be in (0, 1]."
             raise ProteoForgeValidationError(msg)
-        if self.model == "ebayes":
-            msg = "model='ebayes' is not implemented. Use 'rlm' or 'wls'."
-            raise ProteoForgeValidationError(msg)
-        if self.model not in _LOADABLE_MODELS:
-            msg = (
-                f"model '{self.model}' is not supported. "
-                "Valid loadable models: 'rlm', 'wls'."
-            )
+        if self.model not in _VALID_MODELS:
+            valid = sorted(_VALID_MODELS)
+            msg = f"model '{self.model}' is not supported. Valid: {valid}."
             raise ProteoForgeValidationError(msg)
         if self.cut not in _VALID_CUT_STRATEGIES:
             valid = sorted(_VALID_CUT_STRATEGIES)
@@ -255,7 +250,33 @@ class Config:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Self:
-        """Construct from a dictionary (e.g. parsed YAML)."""
+        """
+        Construct from a dictionary, for example parsed YAML.
+
+        Parameters
+        ----------
+        data
+            ``Config`` field names and their values. ``control_condition``
+            and ``conditions`` are required; every other field has a
+            default.
+
+        Returns
+        -------
+        Config
+            The validated configuration.
+
+        Raises
+        ------
+        ProteoForgeValidationError
+            If a key is not a ``Config`` field, a required key is missing,
+            or a value has the wrong type or fails validation.
+        """
+        names = sorted(cls.__dataclass_fields__)
+        unknown = sorted(str(key) for key in data if key not in names)
+        if unknown:
+            msg = f"Config has unknown key(s) {unknown}. Keys: {names}."
+            raise ProteoForgeValidationError(msg)
+
         column_map = _as_column_map(data.get("column_map", {}))
         conditions_raw = data.get("conditions")
         if conditions_raw is None:
@@ -280,13 +301,6 @@ class Config:
 
         if "control_condition" not in data:
             msg = "Config must include 'control_condition'."
-            raise ProteoForgeValidationError(msg)
-
-        if "profile_aggregation" in data and data["profile_aggregation"] != "median":
-            msg = (
-                "profile_aggregation is not configurable; "
-                "clustering uses median condition profiles."
-            )
             raise ProteoForgeValidationError(msg)
 
         return cls(
@@ -418,7 +432,7 @@ class Config:
                 },
                 "cut": {
                     "type": "string",
-                    "enum": ["hybrid_outlier", "fixed_height", "dynamic_tree"],
+                    "enum": ["hybrid_outlier", "fixed_count", "elbow"],
                     "default": "hybrid_outlier",
                 },
                 "cluster_min_clusters": {

@@ -54,15 +54,6 @@ def test_config_rejects_duplicate_sample_across_conditions() -> None:
         )
 
 
-def test_config_rejects_ebayes() -> None:
-    with pytest.raises(ProteoForgeValidationError, match="ebayes"):
-        Config(
-            control_condition="control",
-            conditions={"control": ("S1", "S2"), "treated": ("S3", "S4")},
-            model="ebayes",
-        )
-
-
 def test_config_rejects_invalid_fdr() -> None:
     with pytest.raises(ProteoForgeValidationError, match="fdr"):
         Config(
@@ -263,32 +254,47 @@ def test_config_rejects_cluster_max_below_min() -> None:
         )
 
 
-def test_config_rejects_non_median_profile_aggregation() -> None:
-    with pytest.raises(ProteoForgeValidationError, match="profile_aggregation"):
-        Config.from_dict(
-            {
-                "control_condition": "control",
-                "conditions": {
-                    "control": ["S1", "S2"],
-                    "treated": ["S3", "S4"],
-                },
-                "profile_aggregation": "mean",
-            }
-        )
+_MINIMAL = {
+    "control_condition": "control",
+    "conditions": {"control": ["S1", "S2"], "treated": ["S3", "S4"]},
+}
 
 
-def test_config_ignores_profile_aggregation_median() -> None:
-    cfg = Config.from_dict(
-        {
-            "control_condition": "control",
-            "conditions": {
-                "control": ["S1", "S2"],
-                "treated": ["S3", "S4"],
-            },
-            "profile_aggregation": "median",
-        }
-    )
-    assert cfg.cut == "hybrid_outlier"
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"min_peptide": 2},
+        {"profile_aggregation": "median"},
+        {"cuts": "elbow", 7: "seven"},
+    ],
+    ids=["misspelled", "not-a-setting", "several"],
+)
+def test_config_from_dict_rejects_and_names_unknown_keys(
+    extra: dict[object, object],
+) -> None:
+    with pytest.raises(ProteoForgeValidationError, match="unknown key") as error:
+        Config.from_dict({**_MINIMAL, **extra})
+
+    for key in extra:
+        assert repr(str(key)) in str(error.value)
+    assert "'min_peptides'" in str(error.value)
+
+
+def test_config_from_yaml_rejects_unknown_key(tmp_path: Path) -> None:
+    text = Config.from_dict(_MINIMAL).to_yaml() + "min_peptide: 2\n"
+    config_path = tmp_path / "config.yaml"
+    config_path.write_text(text, encoding="utf-8")
+
+    with pytest.raises(ProteoForgeValidationError, match="'min_peptide'"):
+        Config.from_yaml(text)
+    with pytest.raises(ProteoForgeValidationError, match="'min_peptide'"):
+        Config.from_yaml_path(config_path)
+
+
+@pytest.mark.parametrize("cut", ["dynamic_tree", "fixed_height"])
+def test_config_rejects_former_cut_names(cut: str) -> None:
+    with pytest.raises(ProteoForgeValidationError, match=f"cut '{cut}'"):
+        Config.from_dict({**_MINIMAL, "cut": cut})
 
 
 def test_config_cluster_fields_round_trip() -> None:
@@ -296,14 +302,14 @@ def test_config_cluster_fields_round_trip() -> None:
         control_condition="control",
         conditions={"control": ("S1", "S2"), "treated": ("S3", "S4")},
         linkage="ward",
-        cut="dynamic_tree",
+        cut="elbow",
         cluster_min_clusters=2,
         cluster_max_clusters=5,
         hybrid_outlier_threshold=0.1,
         cluster_min_peptides=3,
     )
     restored = Config.from_dict(cfg.to_dict())
-    assert restored.cut == "dynamic_tree"
+    assert restored.cut == "elbow"
     assert restored.cluster_max_clusters == 5
     assert restored.cluster_min_peptides == 3
 

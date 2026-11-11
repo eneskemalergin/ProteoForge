@@ -6,9 +6,34 @@ All notable changes to ProteoForge are documented here. The format follows [Keep
 
 ## [Unreleased]
 
+### Added
+
+- **Public names** (`proteoforge`): `read_peptides`, `read_provenance`, `ProteoForgeError`, and `ProteoForgeParallelFallbackWarning` can be imported from the top-level package.
+  - `ProteoForgeError` is the base class of every error the package raises.
+  - `__all__` is the list of public names. A name under a submodule is internal unless it is in that list.
+
+### Changed
+
+- **Unknown config keys** (`Config.from_dict()`, `Config.from_yaml()`, `Config.from_yaml_path()`): a key that is not a `Config` field is rejected with `ProteoForgeValidationError`, and the message names it. A misspelled key such as `min_peptide` was ignored, and the default applied.
+  - `profile_aggregation` is rejected like any other unknown key. It was accepted when its value was `median`.
+- **Cut names** (`Config.cut`): `dynamic_tree` is now `elbow`, and `fixed_height` is now `fixed_count`. The old names are rejected. Only the names change: the rules, the default `hybrid_outlier`, and every result stay the same.
+  - `elbow` cuts where the merge distance accelerates most. It is not the dynamicTreeCut algorithm.
+  - `fixed_count` cuts the tree into `fixed_n_clusters` clusters. No height is involved.
+  - The `cut_method` column of `ClusterResult.table` holds the new names.
+
 ### Fixed
 
 - **Parallel fitting in notebooks** (`run_discordance()`): a notebook cell and `python -c` fit with the requested number of workers. They ran on one core with a `ProteoForgeParallelFallbackWarning`, because a main module without a file was taken for one that worker processes cannot start from. A program read from standard input still falls back to one core.
+
+### Removed
+
+- **Deprecated input helpers** (`proteoforge.io`):
+  - `read_design()`: put the design in `Config.conditions`.
+  - `peptides_from_frame()`: pass the frame to `prepare()`, which applies `Config.column_map`.
+- **FASTA readers** (`proteoforge.intel.parser.fasta`, `proteoforge.io.read_fasta()`): the engine reads no sequences, and nothing replaces them.
+- **Correction shim** (`proteoforge._correction`): import `p_adjust`, `p_adjust_by_group`, and `VALID_METHODS` from `proteoforge` or `proteoforge.correction`.
+- **eBayes model name** (`model="ebayes"`): it is rejected like any unknown model. No version implemented it.
+- **Profile builder protocol** (`proteoforge.clustering.ProfileBuilder`): it had no implementation and no caller.
 
 ## [0.0.5] - 2026-11-07
 

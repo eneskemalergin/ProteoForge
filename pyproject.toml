@@ -134,7 +134,6 @@ module = [
     "proteoforge.clustering._cuts",
     "proteoforge.correction._hommel",
     "proteoforge.correction.qvalue._gcv",
-    "proteoforge.intel.parser.fasta",
     "proteoforge.models._huber",
 ]
 disable_error_code = ["untyped-decorator", "no-any-return"]

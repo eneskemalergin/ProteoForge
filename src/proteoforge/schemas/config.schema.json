@@ -87,8 +87,8 @@
       "type": "string",
       "enum": [
         "hybrid_outlier",
-        "fixed_height",
-        "dynamic_tree"
+        "fixed_count",
+        "elbow"
       ],
       "default": "hybrid_outlier"
     },

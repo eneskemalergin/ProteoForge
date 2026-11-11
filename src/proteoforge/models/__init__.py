@@ -32,14 +32,11 @@ def select_model(name: str) -> DiscordanceModel:
     Raises
     ------
     ProteoForgeValidationError
-        If the name is unknown or ``ebayes`` (deferred).
+        If the name is unknown.
     """
     if name == "rlm":
         return RLMModel()
     if name == "wls":
         return WLSModel()
-    if name == "ebayes":
-        msg = "model='ebayes' is not implemented. Use 'rlm' or 'wls'."
-        raise ProteoForgeValidationError(msg)
     msg = f"Unknown model '{name}'. Valid models: 'rlm', 'wls'."
     raise ProteoForgeValidationError(msg)

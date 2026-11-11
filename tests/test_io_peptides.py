@@ -8,7 +8,7 @@ import polars as pl
 import pytest
 
 from proteoforge import Config, ProteoForgeIOError
-from proteoforge.io import materialize_peptide_table, peptides_from_frame, read_peptides
+from proteoforge.io import materialize_peptide_table, read_peptides
 from proteoforge.io._harmonize import select_representative_protein
 
 
@@ -83,32 +83,7 @@ def test_resolve_protein_ids_vectorized() -> None:
     assert resolved.get_column("protein_id").to_list() == ["P11111", "Q12345", "P22222"]
 
 
-def test_column_map_override(minimal_config) -> None:
-    frame = pl.DataFrame(
-        {
-            "prot": ["P1"] * 4,
-            "pep": ["A", "A", "A", "A"],
-            "run": ["S1", "S2", "S3", "S4"],
-            "quant": [1.0, 2.0, 3.0, 4.0],
-        }
-    )
-    column_map = replace(
-        minimal_config.column_map,
-        protein_id="prot",
-        peptide_id="pep",
-        sample_id="run",
-        intensity="quant",
-    )
-    cfg = minimal_config.replace(column_map=column_map)
-    with pytest.warns(
-        DeprecationWarning,
-        match="peptides_from_frame\\(\\) is deprecated",
-    ):
-        harmonized = peptides_from_frame(frame, cfg)
-    assert "protein_id" in harmonized.columns
-
-
-def test_materialize_peptide_table_alias(minimal_config) -> None:
+def test_materialize_peptide_table_applies_column_map(minimal_config) -> None:
     frame = pl.DataFrame(
         {
             "prot": ["P1"] * 4,

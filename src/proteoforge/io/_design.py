@@ -1,65 +1,12 @@
-"""Design file I/O."""
+"""Design tables built from frames."""
 
 from __future__ import annotations
 
-import warnings
-from pathlib import Path
-
 import polars as pl
 
-from proteoforge._exceptions import ProteoForgeIOError, ProteoForgeValidationError
+from proteoforge._exceptions import ProteoForgeValidationError
 from proteoforge.schema import DESIGN_CONDITION, DESIGN_SAMPLE_ID
 from proteoforge.types import DesignTable
-
-
-def read_design(path: str | Path) -> DesignTable:
-    """
-    Load a sample-to-condition design table.
-
-    .. deprecated::
-        Experimental design belongs in ``Config.conditions``. Prefer
-        :meth:`proteoforge.Config.from_yaml_path` or pass ``conditions`` when
-        constructing :class:`proteoforge.Config`. :func:`design_from_frame` remains
-        available for tests and ad hoc tables.
-
-    Parameters
-    ----------
-    path
-        CSV or TSV with ``sample_id`` and ``condition`` columns.
-
-    Returns
-    -------
-    DesignTable
-        Parsed design with sample and condition lookups.
-
-    Raises
-    ------
-    ProteoForgeIOError
-        If the file cannot be read or parsed.
-    ProteoForgeValidationError
-        If required columns are missing or sample IDs are duplicated.
-    """
-    warnings.warn(
-        "read_design() is deprecated. Put sample-to-condition mapping in "
-        "Config.conditions (YAML or constructor) instead of a separate design file.",
-        DeprecationWarning,
-        stacklevel=2,
-    )
-    file_path = Path(path)
-    if not file_path.is_file():
-        msg = f"Design file not found: {file_path}"
-        raise ProteoForgeIOError(msg)
-
-    suffix = file_path.suffix.lower()
-    if suffix in {".csv"}:
-        frame = pl.read_csv(file_path)
-    elif suffix in {".tsv", ".txt"}:
-        frame = pl.read_csv(file_path, separator="\t")
-    else:
-        msg = f"Unsupported design file extension '{suffix}'. Use .csv or .tsv."
-        raise ProteoForgeIOError(msg)
-
-    return design_from_frame(frame)
 
 
 def design_from_frame(frame: pl.DataFrame) -> DesignTable:

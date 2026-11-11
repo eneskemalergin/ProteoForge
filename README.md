@@ -66,7 +66,7 @@ Each stage returns a typed result (`PreparedDataset`, `DiscordanceResult`, `Clus
 
 Supporting functions:
 
-- **Input** (`proteoforge.io`): `read_peptides()` reads Parquet, CSV, or TSV; `read_provenance()` attaches imputation provenance; `read_fasta()` reads protein sequences. A semicolon-separated protein group is reduced to one representative, preferring a six-character UniProt accession.
+- **Input**: `read_peptides()` reads Parquet, CSV, or TSV, and `read_provenance()` reads imputation provenance from a file. A semicolon-separated protein group is reduced to one representative, preferring a six-character UniProt accession.
 - **Multiple-testing correction**: `p_adjust()` and `p_adjust_by_group()` with `bonferroni`, `holm`, `hochberg`, `hommel`, `fdr_bh`, `BY`, and `qvalue` (Storey).
 
 ## Installation
@@ -87,7 +87,7 @@ cd ProteoForge
 uv sync
 ```
 
-Clustering, the RLM scale estimate, the Hommel and q-value corrections, and `proteoforge.intel.parser.fasta` use Numba; the first call compiles the kernels and caches them for later runs.
+Clustering, the RLM scale estimate, and the Hommel and q-value corrections use Numba; the first call compiles the kernels and caches them for later runs.
 
 ## Quick start
 

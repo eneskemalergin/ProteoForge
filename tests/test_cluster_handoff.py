@@ -25,7 +25,7 @@ from proteoforge.schema import (
 from proteoforge.types import ClusterResult, DiscordanceResult, PreparedDataset
 
 
-def _config(cut: str = "fixed_height") -> Config:
+def _config(cut: str = "fixed_count") -> Config:
     return Config(
         control_condition="control",
         conditions={"control": ("S1", "S2"), "treated": ("S3", "S4")},
@@ -119,7 +119,7 @@ def test_build_profile_blocks_includes_every_protein_in_scope() -> None:
 
 
 def test_run_cluster_returns_rows_for_all_proteins_in_scope() -> None:
-    config = _config(cut="fixed_height")
+    config = _config(cut="fixed_count")
     prepared = _prepared(config)
     discordance = _discordance(config)
 
@@ -150,7 +150,7 @@ def test_assign_proteoforms_applies_cluster_level_rule() -> None:
                 PROTEIN_ID: ["P1", "P1", "P1", "P1", "P1"],
                 PEPTIDE_ID: ["A", "B", "C", "D", "E"],
                 CLUSTER_ID: [1, 1, 2, 3, 3],
-                CUT_METHOD: ["fixed_height"] * 5,
+                CUT_METHOD: ["fixed_count"] * 5,
                 LINKAGE_METHOD: ["ward"] * 5,
             }
         ),

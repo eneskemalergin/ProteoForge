@@ -155,7 +155,7 @@ class PreparedDataset:
         """Measured-vs-imputed mask per row, or ``None`` for RLM."""
         from proteoforge.schema import IS_REAL
 
-        if self.config.model not in {"wls", "ebayes"}:
+        if self.config.model != "wls":
             return None
         if IS_REAL not in self.peptides.columns:
             return None
@@ -166,7 +166,7 @@ class PreparedDataset:
         """Condition-wide imputation flag per row, or ``None`` for RLM."""
         from proteoforge.schema import IS_COMPLETE_MISSING
 
-        if self.config.model not in {"wls", "ebayes"}:
+        if self.config.model != "wls":
             return None
         if IS_COMPLETE_MISSING not in self.peptides.columns:
             return None
@@ -181,7 +181,7 @@ class PreparedDataset:
         """Precomputed WLS weight per row, or ``None`` for RLM."""
         from proteoforge.schema import WEIGHT
 
-        if self.config.model not in {"wls", "ebayes"}:
+        if self.config.model != "wls":
             return None
         if WEIGHT not in self.peptides.columns:
             return None

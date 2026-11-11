@@ -409,12 +409,7 @@ def _wald_interaction_batch(
     )
     block_coef = beta[:, first:]
     block_cov = cov[:, first:, first:]
-    return wald_pvalue_batch(
-        block_coef,
-        block_cov,
-        use_f=False,
-        df_resid=df_resid,
-    )
+    return wald_pvalue_batch(block_coef, block_cov)
 
 
 def _response_matrix(

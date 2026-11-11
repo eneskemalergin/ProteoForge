@@ -14,14 +14,6 @@ def main(fixtures: Path = FIXTURES) -> None:
     """Write every fixture file into ``fixtures``."""
     fixtures.mkdir(parents=True, exist_ok=True)
 
-    design = pl.DataFrame(
-        {
-            "sample_id": ["S1", "S2", "S3", "S4"],
-            "condition": ["control", "control", "treated", "treated"],
-        }
-    )
-    design.write_csv(fixtures / "minimal_design.csv")
-
     config_text = """\
 control_condition: control
 
@@ -76,15 +68,6 @@ column_map:
         }
     )
     mapped.write_csv(fixtures / "minimal_mapped.csv")
-
-    fasta_path = fixtures / "minimal.fasta"
-    fasta_path.write_text(
-        ">sp|P11111|AAA1_HUMAN Short test protein 1 OS=Homo sapiens OX=9606 "
-        "GN=AAA1 PE=1 SV=1\nACDEFGHIK\n"
-        ">sp|P22222|BBB2_HUMAN Short test protein 2 OS=Homo sapiens OX=9606 "
-        "GN=BBB2 PE=1 SV=1\nLMNPQRSTV\n",
-        encoding="utf-8",
-    )
 
 
 if __name__ == "__main__":

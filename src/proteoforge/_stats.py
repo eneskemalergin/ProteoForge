@@ -194,12 +194,9 @@ def wald_pvalue(
 def wald_pvalue_batch(
     block_coef: npt.NDArray[np.float64],
     block_cov: npt.NDArray[np.float64],
-    *,
-    use_f: bool,
-    df_resid: npt.NDArray[np.float64],
 ) -> npt.NDArray[np.float64]:
     """
-    Joint Wald p-values for a batch of coefficient blocks.
+    Joint chi-square Wald p-values for a batch of coefficient blocks.
 
     Parameters
     ----------
@@ -207,10 +204,6 @@ def wald_pvalue_batch(
         Shape ``(m, J)``.
     block_cov
         Shape ``(m, J, J)``.
-    use_f
-        When ``True`` use an F test; otherwise chi-square (RLM).
-    df_resid
-        Residual degrees of freedom per row, shape ``(m,)``.
 
     Returns
     -------
@@ -228,12 +221,8 @@ def wald_pvalue_batch(
         solved = np.linalg.solve(cov, coef[..., None])[..., 0]
     except np.linalg.LinAlgError:
         for i in range(m):
-            out[i] = wald_pvalue(
-                coef[i],
-                cov[i],
-                use_f=use_f,
-                df_resid=float(df_resid[i]),
-            )
+            # The chi-square test does not read the residual degrees of freedom.
+            out[i] = wald_pvalue(coef[i], cov[i], use_f=False, df_resid=np.nan)
         return out
 
     stat = np.einsum("mj,mj->m", coef, solved)
@@ -241,11 +230,7 @@ def wald_pvalue_batch(
     ok = ~bad
     if not np.any(ok):
         return out
-    if use_f:
-        dof = float(j)
-        out[ok] = sf_f(stat[ok] / dof, dof, df_resid[ok])
-    else:
-        out[ok] = sf_chi2(stat[ok], float(j))
+    out[ok] = sf_chi2(stat[ok], float(j))
     return out
 
 

@@ -18,11 +18,6 @@ def test_select_model_wls() -> None:
     assert model.name == "wls"
 
 
-def test_select_model_rejects_ebayes() -> None:
-    with pytest.raises(ProteoForgeValidationError, match="ebayes"):
-        select_model("ebayes")
-
-
 def test_select_model_rejects_unknown() -> None:
     with pytest.raises(ProteoForgeValidationError, match="Unknown model"):
         select_model("foo")

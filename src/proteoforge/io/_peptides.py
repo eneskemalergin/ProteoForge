@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import warnings
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -57,33 +56,6 @@ def read_peptides(
         raise ProteoForgeIOError(msg)
 
     return materialize_peptide_table(_scan_peptide_file(file_path, config), config)[0]
-
-
-def peptides_from_frame(frame: pl.DataFrame, config: Config) -> pl.DataFrame:
-    """
-    Harmonize an in-memory long-format table to canonical input columns.
-
-    .. deprecated::
-        Use :func:`materialize_peptide_table` instead.
-
-    Parameters
-    ----------
-    frame
-        Long-format input table.
-    config
-        Pipeline configuration with ``column_map``.
-
-    Returns
-    -------
-    polars.DataFrame
-        Harmonized peptide table.
-    """
-    warnings.warn(
-        "peptides_from_frame() is deprecated; use materialize_peptide_table() instead.",
-        DeprecationWarning,
-        stacklevel=2,
-    )
-    return materialize_peptide_table(frame, config)[0]
 
 
 def file_sha256(path: Path) -> str:
