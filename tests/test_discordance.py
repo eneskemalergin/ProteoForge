@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import json
+import subprocess
+import sys
 import types
+from typing import TYPE_CHECKING
 
 import numpy as np
 import polars as pl
@@ -26,6 +30,9 @@ from proteoforge.schema import (
     RAW_P_VALUE,
     WITHIN_P_VALUE,
 )
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 CONDITIONS = {"control": ("S1", "S2", "S3"), "treated": ("S4", "S5", "S6")}
 SAMPLES = {
@@ -320,23 +327,110 @@ def test_pool_workers_start_with_one_native_thread() -> None:
     assert all(threads == 1 for threads in blas_threads)
 
 
-def test_spawn_main_usable_rejects_stdin() -> None:
-    import sys
-
-    original = sys.modules["__main__"]
+def test_spawn_main_usable_rejects_stdin(monkeypatch: pytest.MonkeyPatch) -> None:
     fake = types.ModuleType("__main__")
     fake.__file__ = "<stdin>"
-    sys.modules["__main__"] = fake
-    try:
-        assert _spawn_main_usable() is False
-    finally:
-        sys.modules["__main__"] = original
+    monkeypatch.setitem(sys.modules, "__main__", fake)
+
+    assert _spawn_main_usable() is False
+
+
+def test_spawn_main_usable_accepts_main_without_file(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A notebook cell and ``python -c`` run in a main module without a file.
+    fake = types.ModuleType("__main__")
+    assert not hasattr(fake, "__file__")
+    monkeypatch.setitem(sys.modules, "__main__", fake)
+
+    assert _spawn_main_usable() is True
+
+
+def _two_shape_frame() -> pl.DataFrame:
+    """Two proteins of 4 and 5 peptides: two design shapes, so a pool is used."""
+    # Noise keeps the residual scale of every fit above zero.
+    rng = np.random.default_rng(7)
+    rows: list[dict[str, object]] = []
+    for protein, n_peptides in (("P1", 4), ("P2", 5)):
+        for i in range(n_peptides):
+            for sample, condition in SAMPLES.items():
+                value = 10.0 + i + rng.normal(scale=0.1)
+                if protein == "P1" and i == 0 and condition == "treated":
+                    value += 3.0
+                rows.append(
+                    {
+                        "protein_id": protein,
+                        "peptide_id": f"PEP{i}",
+                        "sample_id": sample,
+                        "intensity": value,
+                    }
+                )
+    return pl.DataFrame(rows)
+
+
+_FIT_WITH_TWO_WORKERS = f"""
+import json
+import sys
+import warnings
+
+from proteoforge import Config, prepare_from_parquet, run_discordance
+
+config = Config.from_yaml_path(sys.argv[2])
+dataset = prepare_from_parquet(sys.argv[1], config)
+with warnings.catch_warnings(record=True) as caught:
+    warnings.simplefilter("always")
+    result = run_discordance(dataset, n_jobs=2)
+report = {{
+    "fallback": result.metadata["parallel_fallback"],
+    "workers": result.metadata["n_jobs_effective"],
+    "raw_p_value": result.table[{RAW_P_VALUE!r}].to_list(),
+    "warnings": [type(entry.message).__name__ for entry in caught],
+}}
+print(json.dumps(report))
+"""
+
+
+@pytest.mark.parametrize(
+    ("read_from_stdin", "workers"),
+    [(False, 2), (True, 1)],
+    ids=["main-without-file", "main-from-stdin"],
+)
+def test_run_discordance_uses_pool_unless_main_comes_from_stdin(
+    tmp_path: Path, *, read_from_stdin: bool, workers: int
+) -> None:
+    frame = _two_shape_frame()
+    config = Config(control_condition="control", conditions=CONDITIONS)
+    peptides_path = tmp_path / "peptides.parquet"
+    frame.write_parquet(peptides_path)
+    config_path = tmp_path / "config.yaml"
+    config_path.write_text(config.to_yaml(), encoding="utf-8")
+    serial = run_discordance(prepare(frame, config), n_jobs=1)
+
+    # ``python -c`` gives a main module without a file, like a notebook cell;
+    # ``python -`` reads the main module from standard input.
+    launch = ["-"] if read_from_stdin else ["-c", _FIT_WITH_TWO_WORKERS]
+    child = subprocess.run(
+        [sys.executable, *launch, str(peptides_path), str(config_path)],
+        input=_FIT_WITH_TWO_WORKERS if read_from_stdin else None,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=300,
+    )
+    report = json.loads(child.stdout.splitlines()[-1])
+
+    assert report["workers"] == workers
+    assert report["fallback"] is read_from_stdin
+    assert report["warnings"] == (
+        ["ProteoForgeParallelFallbackWarning"] if read_from_stdin else []
+    )
+    assert report["raw_p_value"] == serial.table.get_column(RAW_P_VALUE).to_list()
 
 
 def test_parallel_falls_back_when_spawn_unusable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """stdin/notebook entry points must not raise BrokenProcessPool."""
+    """A main module that workers cannot re-run must not raise BrokenProcessPool."""
     import proteoforge._discordance as disc
 
     serial_calls: list[int] = []
@@ -365,14 +459,14 @@ def test_parallel_falls_back_when_spawn_unusable(
     class _Model:
         name = "rlm"
 
-    with pytest.warns(ProteoForgeParallelFallbackWarning, match="script file"):
+    with pytest.warns(ProteoForgeParallelFallbackWarning, match="main module"):
         out, _, meta = disc._fit_shape_streaming(_Model(), [object()], n_jobs=4)
     assert serial_calls == [1]
     np.testing.assert_allclose(out, [0.5, 0.6])
     assert meta["parallel_fallback"] is True
     assert meta["n_jobs_effective"] == 1
     assert meta["n_jobs_requested"] == 4
-    assert "script file" in str(meta["parallel_fallback_reason"])
+    assert "main module" in str(meta["parallel_fallback_reason"])
 
 
 def test_parallel_falls_back_on_broken_pool(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -82,19 +82,20 @@ def _single_threaded_worker_env() -> Iterator[None]:
 
 def _spawn_main_usable() -> bool:
     """
-    Return whether ``spawn`` workers can import ``__main__``.
+    Return whether ``spawn`` workers can start from this ``__main__``.
 
-    Spawn re-executes the interpreter entry script. Interactive contexts
-    (``python -``, notebooks, some REPLs) expose ``__main__.__file__`` as
-    ``'<stdin>'`` or omit it, which makes worker startup fail with
-    ``BrokenProcessPool``.
+    A spawn worker re-runs the main module only when that module has a file.
+    A notebook cell and ``python -c`` have none, so there is nothing to
+    re-run and the pool starts. A main module read from standard input
+    reports its file as ``'<stdin>'``, which a worker cannot open, and
+    worker startup fails with ``BrokenProcessPool``.
     """
     main = sys.modules.get("__main__")
     if main is None:
         return False
     main_file = getattr(main, "__file__", None)
     if not main_file:
-        return False
+        return True
     if str(main_file).startswith("<"):
         return False
     return Path(main_file).is_file()
@@ -112,8 +113,8 @@ def _warn_parallel_fallback(reason: str) -> None:
     warnings.warn(
         "Parallel discordance fitting requested (n_jobs>1) but the process pool "
         f"is unavailable ({reason}). Falling back to serial fitting with "
-        "identical p-values. Run from a script file or pass n_jobs=1 to silence "
-        "this warning.",
+        "identical p-values. Run from a script file or a notebook, or pass "
+        "n_jobs=1 to silence this warning.",
         ProteoForgeParallelFallbackWarning,
         stacklevel=3,
     )
@@ -143,8 +144,9 @@ def run_discordance(
         interactive, in piped logs, or when ``TQDM_DISABLE`` is set.
     n_jobs
         Override ``config.n_jobs`` for shape-group parallelism (``1`` forces serial).
-        When ``n_jobs>1`` but the interpreter entry point cannot start spawn workers
-        (stdin, notebook cell, etc.), fitting falls back to serial with
+        A notebook cell fits in parallel. When ``n_jobs>1`` but worker
+        processes cannot start, as with a program read from standard input,
+        fitting falls back to serial with
         :class:`~proteoforge._exceptions.ProteoForgeParallelFallbackWarning`.
 
     Returns
@@ -153,7 +155,7 @@ def run_discordance(
         Per-peptide raw and adjusted p-values with discordance flags.
         ``metadata`` includes ``parallel_fallback`` and
         ``parallel_fallback_reason`` when shape-group parallelism was
-        requested but ran serially (notebooks, stdin, or pool failure).
+        requested but ran serially (standard input or pool failure).
 
     Raises
     ------
@@ -504,7 +506,10 @@ def _fit_shape_streaming(
         return raw, fit_status, _serial_meta()
 
     if not _spawn_main_usable():
-        reason = "entry point is not a script file (e.g. stdin or notebook cell)"
+        reason = (
+            "worker processes cannot re-run the main module, "
+            "for example one read from standard input"
+        )
         _warn_parallel_fallback(reason)
         raw, fit_status = _fit_shape_serial(
             model,

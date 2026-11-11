@@ -6,6 +6,10 @@ All notable changes to ProteoForge are documented here. The format follows [Keep
 
 ## [Unreleased]
 
+### Fixed
+
+- **Parallel fitting in notebooks** (`run_discordance()`): a notebook cell and `python -c` fit with the requested number of workers. They ran on one core with a `ProteoForgeParallelFallbackWarning`, because a main module without a file was taken for one that worker processes cannot start from. A program read from standard input still falls back to one core.
+
 ## [0.0.5] - 2026-11-07
 
 A whole run from one command. `proteoforge run` takes a peptide table and a config file, runs the four stages, and writes a results folder. `save_results()` writes the same folder from Python, `prepare()` applies the documented input rules, and clustering covers every protein in scope.
