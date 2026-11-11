@@ -141,7 +141,8 @@
         "fdr",
         "fdr_bh",
         "BY",
-        "qvalue"
+        "qvalue",
+        "none"
       ],
       "default": "bonferroni"
     },
@@ -155,7 +156,8 @@
         "fdr",
         "fdr_bh",
         "BY",
-        "qvalue"
+        "qvalue",
+        "none"
       ],
       "default": "fdr_bh"
     }

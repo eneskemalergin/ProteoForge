@@ -199,13 +199,20 @@ class Config:
 
         for field_name in ("correction_within", "correction_global"):
             method = getattr(self, field_name)
-            if method not in VALID_METHODS or method in (None, "none"):
-                valid = sorted(str(m) for m in VALID_METHODS if m not in (None, "none"))
+            if method is None or method not in VALID_METHODS:
+                valid = sorted(str(m) for m in VALID_METHODS if m is not None)
                 msg = (
                     f"{field_name} '{method}' is not a supported correction "
                     f"method. Valid: {valid}."
                 )
                 raise ProteoForgeValidationError(msg)
+        if self.correction_within == "none" and self.correction_global == "none":
+            msg = (
+                "correction_within and correction_global cannot both be 'none': "
+                "raw p-values would be compared with fdr. Name a method for one "
+                "of them."
+            )
+            raise ProteoForgeValidationError(msg)
 
     @property
     def condition_levels(self) -> tuple[str, ...]:
@@ -479,6 +486,7 @@ class Config:
                         "fdr_bh",
                         "BY",
                         "qvalue",
+                        "none",
                     ],
                     "default": "bonferroni",
                 },
@@ -493,6 +501,7 @@ class Config:
                         "fdr_bh",
                         "BY",
                         "qvalue",
+                        "none",
                     ],
                     "default": "fdr_bh",
                 },

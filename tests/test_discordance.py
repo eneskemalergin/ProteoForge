@@ -247,6 +247,51 @@ def test_correction_within_holm_changes_within_p_values() -> None:
     )
 
 
+def test_correction_within_none_adjusts_raw_p_values_once_across_proteins() -> None:
+    multitest = pytest.importorskip("statsmodels.stats.multitest")
+    config = Config(
+        control_condition="control",
+        conditions=CONDITIONS,
+        input_is_log2=True,
+        correction_within="none",
+        correction_global="fdr_bh",
+        fdr=0.05,
+    )
+
+    table = run_discordance(prepare(_discordant_frame(), config)).table
+
+    raw = table.get_column(RAW_P_VALUE).to_numpy()
+    adjusted = table.get_column(ADJUSTED_P_VALUE).to_numpy()
+    np.testing.assert_array_equal(table.get_column(WITHIN_P_VALUE).to_numpy(), raw)
+    # One family of all eight peptides: statsmodels multipletests(raw, method="fdr_bh")
+    expected = multitest.multipletests(raw, method="fdr_bh")[1]
+    np.testing.assert_allclose(adjusted, expected, rtol=1e-10, atol=1e-12)
+    assert table.get_column(IS_DISCORDANT).to_list() == (adjusted <= 0.05).tolist()
+    assert table.get_column(IS_DISCORDANT).sum() >= 1
+
+
+def test_correction_global_none_calls_on_within_protein_values() -> None:
+    config = Config(
+        control_condition="control",
+        conditions=CONDITIONS,
+        input_is_log2=True,
+        correction_within="bonferroni",
+        correction_global="none",
+        fdr=0.05,
+    )
+
+    table = run_discordance(prepare(_discordant_frame(), config)).table
+
+    raw = table.get_column(RAW_P_VALUE).to_numpy()
+    within = table.get_column(WITHIN_P_VALUE).to_numpy()
+    adjusted = table.get_column(ADJUSTED_P_VALUE).to_numpy()
+    # Bonferroni in a protein of four tested peptides: four times the raw value.
+    np.testing.assert_allclose(within, np.minimum(raw * 4.0, 1.0), rtol=1e-12)
+    np.testing.assert_array_equal(adjusted, within)
+    assert table.get_column(IS_DISCORDANT).to_list() == (within <= 0.05).tolist()
+    assert table.get_column(IS_DISCORDANT).sum() >= 1
+
+
 def test_resolve_n_jobs_default(monkeypatch: pytest.MonkeyPatch) -> None:
     """``n_jobs=-1`` uses half the available CPUs, capped at 8."""
     import proteoforge._discordance as disc

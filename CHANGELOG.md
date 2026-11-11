@@ -11,6 +11,10 @@ All notable changes to ProteoForge are documented here. The format follows [Keep
 - **Public names** (`proteoforge`): `read_peptides`, `read_provenance`, `ProteoForgeError`, and `ProteoForgeParallelFallbackWarning` can be imported from the top-level package.
   - `ProteoForgeError` is the base class of every error the package raises.
   - `__all__` is the list of public names. A name under a submodule is internal unless it is in that list.
+- **Single-step correction** (`Config.correction_within`, `Config.correction_global`): `none` leaves one of the two correction steps out. The defaults stay Bonferroni within a protein and Benjamini-Hochberg across proteins.
+  - `correction_within: none`: the raw p-values of all tested peptides are adjusted once, as one family, and `within_p_value` equals `raw_p_value`.
+  - `correction_global: none`: the within-protein values are final, `adjusted_p_value` equals `within_p_value`, and `fdr` applies within each protein.
+  - `none` for both is rejected.
 
 ### Changed
 

@@ -150,12 +150,39 @@ def test_config_rejects_invalid_n_jobs() -> None:
         )
 
 
-def test_config_rejects_invalid_correction_method() -> None:
-    with pytest.raises(ProteoForgeValidationError, match="correction_within"):
+def test_config_rejects_unknown_correction_method() -> None:
+    with pytest.raises(ProteoForgeValidationError, match="correction_within 'sidak'"):
+        Config(
+            control_condition="control",
+            conditions={"control": ("S1", "S2"), "treated": ("S3", "S4")},
+            correction_within="sidak",
+        )
+
+
+@pytest.mark.parametrize(
+    ("within", "across"),
+    [("none", "fdr_bh"), ("bonferroni", "none")],
+    ids=["across-proteins-only", "within-protein-only"],
+)
+def test_config_accepts_none_for_one_correction_step(within: str, across: str) -> None:
+    cfg = Config(
+        control_condition="control",
+        conditions={"control": ("S1", "S2"), "treated": ("S3", "S4")},
+        correction_within=within,
+        correction_global=across,
+    )
+
+    assert (cfg.correction_within, cfg.correction_global) == (within, across)
+    assert Config.from_yaml(cfg.to_yaml()) == cfg
+
+
+def test_config_rejects_none_for_both_correction_steps() -> None:
+    with pytest.raises(ProteoForgeValidationError, match="cannot both be 'none'"):
         Config(
             control_condition="control",
             conditions={"control": ("S1", "S2"), "treated": ("S3", "S4")},
             correction_within="none",
+            correction_global="none",
         )
 
 

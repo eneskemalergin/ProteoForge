@@ -128,7 +128,7 @@ def run_discordance(
     n_jobs: int | None = None,
 ) -> DiscordanceResult:
     """
-    Fit one-vs-rest discordance models and apply two-step FDR correction.
+    Fit one-vs-rest discordance models and correct the p-values.
 
     Parameters
     ----------
@@ -161,6 +161,21 @@ def run_discordance(
     ------
     ProteoForgeValidationError
         If ``batching`` is not a known strategy or the model has no backend.
+
+    Notes
+    -----
+    The correction has two steps. ``Config.correction_within`` adjusts the
+    raw p-values of one protein's tested peptides (``within_p_value``).
+    ``Config.correction_global`` then adjusts every within-protein value
+    across proteins (``adjusted_p_value``), and a peptide is discordant when
+    that value is at or below ``Config.fdr``.
+
+    ``"none"`` leaves a step out. With ``correction_within="none"``,
+    ``within_p_value`` equals ``raw_p_value`` and the raw p-values of all
+    tested peptides are adjusted once, as one family. With
+    ``correction_global="none"``, ``adjusted_p_value`` equals
+    ``within_p_value``, so ``Config.fdr`` applies within each protein. A
+    peptide whose fit failed has NaN p-values and belongs to no family.
     """
     if batching not in _BATCHING_STRATEGIES:
         valid = sorted(_BATCHING_STRATEGIES)
