@@ -8,16 +8,7 @@ import warnings
 from pathlib import Path
 from typing import TextIO
 
-from proteoforge import (
-    Config,
-    ProteoForgeScopeWarning,
-    __version__,
-    assign_proteoforms,
-    prepare_from_parquet,
-    run_cluster,
-    run_discordance,
-    save_results,
-)
+from proteoforge import Config, ProteoForgeScopeWarning, __version__, discover
 from proteoforge._exceptions import ProteoForgeError
 from proteoforge._results import check_results_folder
 
@@ -29,8 +20,9 @@ def build_parser() -> argparse.ArgumentParser:
         description=(
             "ProteoForge differential proteoform discovery. The run command "
             "takes a peptide table and a config file and writes a results "
-            "folder. The Python API has the same steps: prepare, "
-            "run_discordance, run_cluster, assign_proteoforms, save_results."
+            "folder. In Python, discover() runs the same steps in one call; "
+            "the steps are prepare, run_discordance, run_cluster, "
+            "assign_proteoforms, and save_results."
         ),
     )
     parser.add_argument(
@@ -127,16 +119,12 @@ def _run(peptides: Path, config_path: Path, out: Path, *, overwrite: bool) -> in
         # Restored by catch_warnings on exit.
         warnings.showwarning = show
         config = Config.from_yaml_path(config_path)
-        dataset = prepare_from_parquet(peptides, config)
-        discordance = run_discordance(dataset, show_progress=True)
-        clusters = run_cluster(dataset, discordance, show_progress=True)
-        mapping = assign_proteoforms(dataset, discordance, clusters)
-        folder = save_results(
-            out, dataset, discordance, clusters, mapping, overwrite=overwrite
-        )
+        result = discover(peptides, config, show_progress=True)
+        folder = result.save(out, overwrite=overwrite)
     print(
-        f"Wrote {folder}: {dataset.n_proteins} proteins, {dataset.n_peptides} "
-        f"peptides, {discordance.n_discordant} discordant peptides."
+        f"Wrote {folder}: {result.dataset.n_proteins} proteins, "
+        f"{result.dataset.n_peptides} peptides, "
+        f"{result.discordance.n_discordant} discordant peptides."
     )
     return 0
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 from importlib.metadata import PackageNotFoundError, version
 
 from proteoforge._config import Config
+from proteoforge._discover import DiscoveryResult, discover
 from proteoforge._exceptions import (
     ProteoForgeError,
     ProteoForgeIOError,
@@ -38,6 +39,7 @@ __all__ = [
     "Config",
     "DesignTable",
     "DiscordanceResult",
+    "DiscoveryResult",
     "FixtureBundle",
     "PreparedDataset",
     "ProteoForgeError",
@@ -48,6 +50,7 @@ __all__ = [
     "ProteoformMappingResult",
     "__version__",
     "assign_proteoforms",
+    "discover",
     "load_fixture_bundle",
     "p_adjust",
     "p_adjust_by_group",

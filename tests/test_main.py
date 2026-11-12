@@ -49,6 +49,7 @@ def test_main_prints_help_without_args(capsys: pytest.CaptureFixture[str]) -> No
     captured = capsys.readouterr()
     assert "run the four stages on a peptide table" in captured.out
     assert "save_results" in captured.out
+    assert "discover()" in captured.out
     assert "not implemented" not in captured.out
 
 
@@ -187,7 +188,7 @@ def test_run_leaves_warnings_of_other_packages_in_the_standard_form(
         return prepare_from_parquet(*args, **kwargs)
 
     monkeypatch.setattr(
-        "proteoforge.__main__.prepare_from_parquet", prepare_with_a_foreign_warning
+        "proteoforge._discover.prepare_from_parquet", prepare_with_a_foreign_warning
     )
 
     with pytest.warns(RuntimeWarning, match="from another package"):
@@ -208,7 +209,7 @@ def test_run_checks_the_output_folder_before_it_reads_the_input(
     def fail(*args: object, **kwargs: object) -> None:
         raise AssertionError("the input was read before the folder was checked")
 
-    monkeypatch.setattr("proteoforge.__main__.prepare_from_parquet", fail)
+    monkeypatch.setattr("proteoforge._discover.prepare_from_parquet", fail)
 
     assert main(_arguments(fixtures_dir, tmp_path)) == 1
     assert "holds files but no run.json" in capsys.readouterr().err

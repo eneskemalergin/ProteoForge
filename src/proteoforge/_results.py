@@ -136,9 +136,9 @@ def save_results(
     ``run.json`` always holds one finished run. A save that stops early
     leaves a folder without it; empty that folder before saving there again.
     """
-    config = _shared_config(dataset, discordance, clusters, mapping)
-    peptides = _peptide_result_table(dataset, discordance, mapping)
-    proteins = _protein_result_table(dataset, peptides)
+    config = shared_config(dataset, discordance, clusters, mapping)
+    peptides = peptide_result_table(dataset, discordance, mapping)
+    proteins = protein_result_table(dataset, peptides)
     record = _run_record(config, dataset, discordance, peptides, proteins)
 
     folder = Path(out_dir)
@@ -172,12 +172,13 @@ def save_results(
     return folder
 
 
-def _shared_config(
+def shared_config(
     dataset: PreparedDataset,
     discordance: DiscordanceResult,
     clusters: ClusterResult,
     mapping: ProteoformMappingResult,
 ) -> Config:
+    """Return the configuration the four results share, or raise when they differ."""
     config = dataset.config
     if not (config == discordance.config == clusters.config == mapping.config):
         msg = (
@@ -188,7 +189,7 @@ def _shared_config(
     return config
 
 
-def _peptide_result_table(
+def peptide_result_table(
     dataset: PreparedDataset,
     discordance: DiscordanceResult,
     mapping: ProteoformMappingResult,
@@ -219,7 +220,7 @@ def _peptide_result_table(
     return table.sort(_PEPTIDE_KEY)
 
 
-def _protein_result_table(
+def protein_result_table(
     dataset: PreparedDataset,
     peptides: pl.DataFrame,
 ) -> pl.DataFrame:

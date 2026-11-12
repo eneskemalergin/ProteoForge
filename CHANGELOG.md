@@ -8,6 +8,11 @@ All notable changes to ProteoForge are documented here. The format follows [Keep
 
 ### Added
 
+- **One call** (`discover()`): `discover(peptides, config)` runs the four stages and returns a `DiscoveryResult`. `peptides` is a Polars frame, a lazy frame, or the path of a Parquet, CSV, or TSV file.
+  - `result.dataset`, `result.discordance`, `result.clusters`, and `result.mapping` are what the four stage calls return.
+  - `result.peptides` and `result.proteins` are the two tables of the results folder.
+  - `result.save(out_dir)` writes the folder that `save_results()` writes.
+  - `proteoforge run` calls `discover()`, so the command line and Python share one path.
 - **Public names** (`proteoforge`): `read_peptides`, `read_provenance`, `ProteoForgeError`, and `ProteoForgeParallelFallbackWarning` can be imported from the top-level package.
   - `ProteoForgeError` is the base class of every error the package raises.
   - `__all__` is the list of public names. A name under a submodule is internal unless it is in that list.

@@ -27,7 +27,7 @@
 </p>
 
 > [!NOTE]
-> All four stages of the published method ship today as separate calls: `prepare()`, `run_discordance()`, `run_cluster()`, and `assign_proteoforms()`. `save_results()` writes their results to a folder, and `proteoforge run` does all of it from the command line. A single `discover()` call is planned. The package is pre-1.0, and the API can still change.
+> All four stages of the published method ship today. `discover()` runs them in one call, `proteoforge run` does the same from the command line, and each stage is also a call of its own: `prepare()`, `run_discordance()`, `run_cluster()`, and `assign_proteoforms()`. The package is pre-1.0, and the API can still change.
 
 ProteoForge finds differential proteoforms in bottom-up proteomics data. Protein by protein, it tests which peptides change across conditions differently from their sibling peptides, clusters peptides with similar condition profiles, and assigns each peptide to a differential proteoform (dPF):
 
@@ -102,8 +102,20 @@ proteoforge run peptides.parquet --config config.yaml --out results/
 The same run in Python:
 
 ```python
+from proteoforge import Config, discover
+
+config = Config.from_yaml_path("config.yaml")
+result = discover("peptides.parquet", config)
+
+result.peptides  # one row per peptide: p-values, call, cluster, dPF ID
+result.proteins  # one row per protein: counts and the differential flag
+result.save("results/")
+```
+
+`discover()` calls the four stages in order. They can also be called one by one, to stop between two of them or to look at what one returns:
+
+```python
 from proteoforge import (
-    Config,
     assign_proteoforms,
     prepare_from_parquet,
     run_cluster,
@@ -111,17 +123,14 @@ from proteoforge import (
     save_results,
 )
 
-config = Config.from_yaml_path("config.yaml")
 dataset = prepare_from_parquet("peptides.parquet", config)
 discordance = run_discordance(dataset)
 clusters = run_cluster(dataset, discordance)
 mapping = assign_proteoforms(dataset, discordance, clusters)
-
-mapping.table  # one row per peptide, with its cluster and dPF ID
 save_results("results/", dataset, discordance, clusters, mapping)
 ```
 
-Both write the same results folder:
+The command and both ways in Python write the same results folder:
 
 - `peptides.parquet` and `peptides.tsv`: one row per tested peptide, with its three p-values, `is_discordant`, `fit_status`, `cluster_id`, and `dpf_id`, then the carried per-peptide columns.
 - `proteins.parquet` and `proteins.tsv`: one row per tested protein, with `n_peptides`, `n_discordant`, `n_clusters`, `n_dpf`, `n_singletons`, and `is_differential`, then the carried per-protein columns.
@@ -148,7 +157,7 @@ The peptide table is in long format, one row per peptide and sample, with column
 
 `prepare()` leaves out, with a warning, the samples that are not in the config and the proteins with fewer than `min_peptides` peptides (default 4). `dataset.dropped_proteins` lists those proteins with their peptide counts. Every other column of the table is carried: a column with one value per protein goes to `dataset.carried_protein_columns`, and a column with one value per peptide, such as a sequence or a start position, goes to `dataset.carried_peptide_columns`. A column that varies between the samples of a peptide is left out and named in a warning. `help(proteoforge.prepare)` lists every rule.
 
-For tables already in memory, use `prepare(frame, config)` with a Polars `DataFrame` or `LazyFrame`. For files, `prepare_from_parquet()` is the better choice: it scans lazily, loads the columns the engine reads for the configured samples only, and reduces the extra columns to one row per peptide while it reads them. To inspect the harmonized input without normalizing it, use `read_peptides(path, config)`.
+For a table already in memory, pass a Polars `DataFrame` or `LazyFrame` to `discover()` or `prepare()`. For a file, pass its path to `discover()` or `prepare_from_parquet()`: the file is scanned lazily, only the columns the engine reads are loaded for the configured samples, and the extra columns are reduced to one row per peptide while they are read. To inspect the harmonized input without normalizing it, use `read_peptides(path, config)`.
 
 ## Documentation
 
