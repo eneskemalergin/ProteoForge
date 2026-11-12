@@ -9,7 +9,10 @@ import numpy as np
 import polars as pl
 
 from proteoforge._exceptions import ProteoForgeScopeWarning, ProteoForgeValidationError
-from proteoforge._normalize import normalize_control_relative_long
+from proteoforge._normalize import (
+    normalize_control_relative_long,
+    normalize_grand_mean_long,
+)
 from proteoforge.io._design import attach_conditions
 from proteoforge.io._ingest import (
     collect_peptides,
@@ -134,12 +137,19 @@ def validate_and_prepare(
         _warn_scope(_left_out_message(left_out))
 
     sample_ids = _ordered_samples(design, config.condition_levels)
-    control_samples = design.condition_to_samples[config.control_condition]
-    frame = normalize_control_relative_long(
-        frame,
-        control_sample_ids=control_samples,
-        input_is_log2=config.input_is_log2,
-    )
+    if config.centering == "grand_mean":
+        frame = normalize_grand_mean_long(
+            frame,
+            condition_sample_ids=design.condition_to_samples,
+            input_is_log2=config.input_is_log2,
+        )
+    else:
+        control_samples = design.condition_to_samples[config.control_condition]
+        frame = normalize_control_relative_long(
+            frame,
+            control_sample_ids=control_samples,
+            input_is_log2=config.input_is_log2,
+        )
 
     protein_ids = frame.get_column(PROTEIN_ID).to_numpy().astype(np.str_)
     _, protein_index = np.unique(protein_ids, return_inverse=True)

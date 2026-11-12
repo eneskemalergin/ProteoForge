@@ -160,6 +160,14 @@
         "none"
       ],
       "default": "fdr_bh"
+    },
+    "centering": {
+      "type": "string",
+      "enum": [
+        "control",
+        "grand_mean"
+      ],
+      "default": "control"
     }
   },
   "additionalProperties": false

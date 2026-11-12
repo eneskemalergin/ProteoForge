@@ -766,3 +766,38 @@ def test_prepare_accepts_peptide_missing_from_an_unconfigured_sample(
         )
 
     assert dataset.n_peptides == 8
+
+
+def test_prepare_centers_each_peptide_as_config_centering_says() -> None:
+    # Three conditions of unequal size, values already in log2.
+    conditions = {"a": ("S1", "S2"), "b": ("S3", "S4", "S5"), "c": ("S6", "S7")}
+    samples = [sample for group in conditions.values() for sample in group]
+    rng = np.random.default_rng(5)
+    frame = pl.DataFrame(
+        {
+            "protein_id": ["P1"] * (4 * len(samples)),
+            "peptide_id": np.repeat([f"PEP{i}" for i in range(4)], len(samples)),
+            "sample_id": samples * 4,
+            "intensity": rng.normal(20.0, 2.0, size=4 * len(samples)),
+        }
+    )
+    config = Config(control_condition="a", conditions=conditions, input_is_log2=True)
+
+    def condition_means(centering: str) -> pl.DataFrame:
+        dataset = prepare(frame, replace(config, centering=centering))
+        return (
+            dataset.peptides.group_by(["peptide_id", "condition"])
+            .agg(pl.col("intensity_normalized").mean().alias("mean"))
+            .sort(["peptide_id", "condition"])
+        )
+
+    control = condition_means("control")
+    grand = condition_means("grand_mean")
+
+    of_control = control.filter(pl.col("condition") == "a").get_column("mean")
+    np.testing.assert_allclose(of_control.to_numpy(), 0.0, atol=1e-12)
+    of_all = grand.group_by("peptide_id").agg(pl.col("mean").mean()).get_column("mean")
+    np.testing.assert_allclose(of_all.to_numpy(), 0.0, atol=1e-12)
+    assert (
+        np.abs(grand.filter(pl.col("condition") == "a")["mean"].to_numpy()).max() > 1e-3
+    )

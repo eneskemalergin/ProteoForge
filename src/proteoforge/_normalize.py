@@ -1,6 +1,8 @@
-"""Control-relative normalization for peptide intensities."""
+"""Normalization of peptide intensities: sample z-scores and peptide centering."""
 
 from __future__ import annotations
+
+from typing import TYPE_CHECKING
 
 import numpy as np
 import numpy.typing as npt
@@ -14,6 +16,9 @@ from proteoforge.schema import (
     PROTEIN_ID,
     SAMPLE_ID,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 
 def normalize_control_relative(
@@ -128,29 +133,15 @@ def normalize_control_relative_long(
     if frame.is_empty():
         return frame.with_columns(pl.lit([]).alias(NORMALIZED_INTENSITY))
 
+    if not control_sample_ids:
+        msg = "At least one control sample is required for normalization."
+        raise ProteoForgeValidationError(msg)
     _long_normalize_validate(
-        frame,
-        control_sample_ids=control_sample_ids,
-        input_is_log2=input_is_log2,
-        intensity_col=intensity_col,
+        frame, input_is_log2=input_is_log2, intensity_col=intensity_col
     )
-
-    work = frame.with_columns(
-        _long_normalize_log_value(intensity_col, input_is_log2=input_is_log2).alias(
-            "_value"
-        )
-    )
-
-    sample_stats = work.group_by(SAMPLE_ID).agg(pl.col("_value").std().alias("_std"))
-    _long_normalize_check_zero_std(sample_stats.rename({"_std": "_sig"}))
+    work = _long_zscore(frame, input_is_log2=input_is_log2, intensity_col=intensity_col)
 
     control_set = list(control_sample_ids)
-    work = work.with_columns(
-        (
-            (pl.col("_value") - pl.col("_value").mean().over(SAMPLE_ID))
-            / pl.col("_value").std().over(SAMPLE_ID)
-        ).alias("_z")
-    )
     # A window mean is bit-reproducible; group_by().agg(mean) over many groups
     # adds values in a thread-dependent order and changes the last bits per run.
     control_mean = (
@@ -163,20 +154,102 @@ def normalize_control_relative_long(
     return work.select([*frame.columns, NORMALIZED_INTENSITY])
 
 
+def normalize_grand_mean_long(
+    frame: pl.DataFrame,
+    *,
+    condition_sample_ids: Mapping[str, tuple[str, ...]],
+    input_is_log2: bool,
+    intensity_col: str = INTENSITY,
+) -> pl.DataFrame:
+    """
+    Normalize a long-format peptide table and center peptides on their grand mean.
+
+    The log2 step and the per-sample z-score are those of
+    :func:`normalize_control_relative_long`. The center of a peptide is the
+    mean of its condition means, so a condition with more samples does not
+    pull it. In a balanced design that is the mean over all samples. Row
+    order matches the input frame.
+
+    Parameters
+    ----------
+    frame
+        Long table with ``protein_id``, ``peptide_id``, ``sample_id``, and
+        ``intensity_col``. Every peptide has one row for every sample.
+    condition_sample_ids
+        Sample IDs of each condition. Every sample of ``frame`` is listed
+        under one condition.
+    input_is_log2
+        Skip ``log2`` when intensities are already log-scaled.
+    intensity_col
+        Source intensity column name.
+
+    Returns
+    -------
+    polars.DataFrame
+        Input columns plus ``intensity_normalized``.
+
+    Raises
+    ------
+    ProteoForgeValidationError
+        If no condition is given, required columns are missing, intensities
+        are non-positive when log2 is required, or a sample column has zero
+        standard deviation after transform.
+    """
+    if frame.is_empty():
+        return frame.with_columns(pl.lit([]).alias(NORMALIZED_INTENSITY))
+
+    if not condition_sample_ids:
+        msg = "At least one condition is required for normalization."
+        raise ProteoForgeValidationError(msg)
+    _long_normalize_validate(
+        frame, input_is_log2=input_is_log2, intensity_col=intensity_col
+    )
+    work = _long_zscore(frame, input_is_log2=input_is_log2, intensity_col=intensity_col)
+
+    # The mean of the condition means, written as one weighted sum over the
+    # peptide's rows: a window sum is bit-reproducible, as the window mean is.
+    n_conditions = len(condition_sample_ids)
+    weights = {
+        sample: 1.0 / (n_conditions * len(samples))
+        for samples in condition_sample_ids.values()
+        for sample in samples
+    }
+    weight = pl.col(SAMPLE_ID).replace_strict(weights, return_dtype=pl.Float64)
+    grand_mean = (pl.col("_z") * weight).sum().over([PROTEIN_ID, PEPTIDE_ID])
+    work = work.with_columns((pl.col("_z") - grand_mean).alias(NORMALIZED_INTENSITY))
+    return work.select([*frame.columns, NORMALIZED_INTENSITY])
+
+
+def _long_zscore(
+    frame: pl.DataFrame,
+    *,
+    input_is_log2: bool,
+    intensity_col: str,
+) -> pl.DataFrame:
+    """Add ``_z``: the log2 value, z-scored across the peptides of each sample."""
+    work = frame.with_columns(
+        _long_normalize_log_value(intensity_col, input_is_log2=input_is_log2).alias(
+            "_value"
+        )
+    )
+
+    sample_stats = work.group_by(SAMPLE_ID).agg(pl.col("_value").std().alias("_std"))
+    _long_normalize_check_zero_std(sample_stats.rename({"_std": "_sig"}))
+
+    return work.with_columns(
+        (
+            (pl.col("_value") - pl.col("_value").mean().over(SAMPLE_ID))
+            / pl.col("_value").std().over(SAMPLE_ID)
+        ).alias("_z")
+    )
+
+
 def _long_normalize_validate(
     frame: pl.DataFrame,
     *,
-    control_sample_ids: tuple[str, ...],
     input_is_log2: bool,
     intensity_col: str,
 ) -> None:
-    if frame.is_empty():
-        return
-
-    if not control_sample_ids:
-        msg = "At least one control sample is required for normalization."
-        raise ProteoForgeValidationError(msg)
-
     required = {PROTEIN_ID, PEPTIDE_ID, SAMPLE_ID, intensity_col}
     missing = required - set(frame.columns)
     if missing:

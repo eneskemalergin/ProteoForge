@@ -324,6 +324,21 @@ def test_config_rejects_former_cut_names(cut: str) -> None:
         Config.from_dict({**_MINIMAL, "cut": cut})
 
 
+def test_config_centering_defaults_to_control_and_round_trips() -> None:
+    default = Config.from_dict(_MINIMAL)
+    grand = Config.from_dict({**_MINIMAL, "centering": "grand_mean"})
+
+    assert default.centering == "control"
+    assert grand.centering == "grand_mean"
+    assert Config.from_dict(grand.to_dict()) == grand
+    assert Config.from_yaml(grand.to_yaml()) == grand
+
+
+def test_config_rejects_unknown_centering() -> None:
+    with pytest.raises(ProteoForgeValidationError, match="centering 'median'"):
+        Config.from_dict({**_MINIMAL, "centering": "median"})
+
+
 def test_config_cluster_fields_round_trip() -> None:
     cfg = Config(
         control_condition="control",

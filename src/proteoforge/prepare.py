@@ -107,6 +107,12 @@ def prepare(
     peptide goes to ``carried_peptide_columns``. A null counts as a value, so a
     column that is null on some rows of a peptide and filled on others is left
     out.
+
+    Normalization. ``intensity_normalized`` is the log2 intensity, z-scored
+    across the peptides of each sample, then centered per peptide as
+    ``config.centering`` says: on the mean of the peptide's control samples
+    (``"control"``, the default), or on the mean of its condition means
+    (``"grand_mean"``), for a design without a control.
     """
     return validate_and_prepare(
         peptides,

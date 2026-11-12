@@ -15,6 +15,11 @@ All notable changes to ProteoForge are documented here. The format follows [Keep
   - `correction_within: none`: the raw p-values of all tested peptides are adjusted once, as one family, and `within_p_value` equals `raw_p_value`.
   - `correction_global: none`: the within-protein values are final, `adjusted_p_value` equals `within_p_value`, and `fdr` applies within each protein.
   - `none` for both is rejected.
+- **Grand-mean centering** (`Config.centering`): `grand_mean` centers each peptide on the mean of its condition means, for a design without a control. The default stays `control`, the mean of the peptide's control samples.
+  - With `grand_mean`, the calls, the clusters, and the dPFs are the same whichever condition `control_condition` names. With `control` they depend on it.
+  - The two centerings are not two ways to write one model: on the same data they give different p-values and different calls.
+  - A condition with more samples does not pull the center. In a balanced design the center is the mean over all samples.
+  - The saved `config.yaml` holds `centering`, and `run.json` records it under `settings`.
 
 ### Changed
 

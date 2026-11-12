@@ -12,6 +12,7 @@ from proteoforge.types import ColumnMap, DesignTable
 
 ModelName = Literal["rlm", "wls"]
 CutMethod = Literal["hybrid_outlier", "fixed_count", "elbow"]
+CenteringMethod = Literal["control", "grand_mean"]
 
 _VALID_MODELS: frozenset[str] = frozenset({"rlm", "wls"})
 
@@ -73,6 +74,7 @@ def _as_column_map(value: object) -> ColumnMap:
     return ColumnMap(**{key: str(name) for key, name in value.items()})
 
 
+_VALID_CENTERING: frozenset[str] = frozenset({"control", "grand_mean"})
 _VALID_LINKAGE_METHODS: frozenset[str] = frozenset({"ward"})
 _VALID_CUT_STRATEGIES: frozenset[str] = frozenset(
     {"hybrid_outlier", "fixed_count", "elbow"}
@@ -88,6 +90,12 @@ class Config:
     condition label and each value lists the sample IDs to include. Only
     samples listed here are used; extra samples present in the peptide table
     are dropped. ``control_condition`` must be one of the condition keys.
+
+    ``centering`` says what each peptide is centered on after the per-sample
+    z-score: ``"control"``, the mean of its control samples, or
+    ``"grand_mean"``, the mean of its condition means, for a design without
+    a control. With ``"grand_mean"`` the results do not depend on which
+    condition ``control_condition`` names.
     """
 
     control_condition: str
@@ -108,6 +116,7 @@ class Config:
     wls_biological_weight: float = 0.5
     correction_within: str = "bonferroni"
     correction_global: str = "fdr_bh"
+    centering: CenteringMethod = "control"
 
     def __post_init__(self) -> None:
         if not self.control_condition.strip():
@@ -168,6 +177,13 @@ class Config:
         if self.model not in _VALID_MODELS:
             valid = sorted(_VALID_MODELS)
             msg = f"model '{self.model}' is not supported. Valid: {valid}."
+            raise ProteoForgeValidationError(msg)
+        if (
+            not isinstance(self.centering, str)
+            or self.centering not in _VALID_CENTERING
+        ):
+            valid = sorted(_VALID_CENTERING)
+            msg = f"centering '{self.centering}' is not supported. Valid: {valid}."
             raise ProteoForgeValidationError(msg)
         if self.cut not in _VALID_CUT_STRATEGIES:
             valid = sorted(_VALID_CUT_STRATEGIES)
@@ -329,6 +345,7 @@ class Config:
             wls_biological_weight=_as_float(data, "wls_biological_weight", 0.5),
             correction_within=str(data.get("correction_within", "bonferroni")),
             correction_global=str(data.get("correction_global", "fdr_bh")),
+            centering=data.get("centering", "control"),
         )
 
     def to_yaml(self) -> str:
@@ -504,6 +521,11 @@ class Config:
                         "none",
                     ],
                     "default": "fdr_bh",
+                },
+                "centering": {
+                    "type": "string",
+                    "enum": ["control", "grand_mean"],
+                    "default": "control",
                 },
             },
             "additionalProperties": False,

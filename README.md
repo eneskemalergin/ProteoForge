@@ -57,7 +57,7 @@ flowchart LR
   style P fill:#0D9488,color:#fff
 ```
 
-1. **Data processing** (`prepare()`): reads the long peptide table, validates it against the design in `Config`, and applies control-relative normalization: $\log_2$ when needed, per-sample z-scoring, then subtraction of each peptide's mean in the control condition.
+1. **Data processing** (`prepare()`): reads the long peptide table, validates it against the design in `Config`, and applies control-relative normalization: $\log_2$ when needed, per-sample z-scoring, then subtraction of each peptide's mean in the control condition. For a design without a control, `centering: grand_mean` subtracts the mean of the peptide's condition means instead, and the results no longer depend on which condition is named as control.
 2. **Discordant peptides** (`run_discordance()`): for every peptide, fits a one-vs-rest interaction model, $\text{Intensity} \sim \text{Condition} \times \text{Peptide}$, against the other peptides of its protein. The interaction p-values are corrected in two steps, within each protein and then across proteins. Defaults: RLM, Bonferroni within, Benjamini-Hochberg across, and a peptide is discordant at adjusted $p \le 0.001$. Setting `correction_within` or `correction_global` to `none` leaves that step out.
 3. **Peptide clustering** (`run_cluster()`): clusters each protein's peptide condition profiles with Ward linkage and cuts the tree with the hybrid outlier strategy by default.
 4. **Proteoform building** (`assign_proteoforms()`): turns the clusters and discordance calls into dPF IDs.

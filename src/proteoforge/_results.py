@@ -280,6 +280,7 @@ def _run_record(
         ),
         "settings": {
             "model": config.model,
+            "centering": config.centering,
             "correction_within": config.correction_within,
             "correction_global": config.correction_global,
             "fdr": config.fdr,

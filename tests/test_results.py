@@ -221,6 +221,7 @@ def test_save_results_run_record(run: Run, tmp_path: Path) -> None:
     assert record["input"] is None
     assert record["settings"] == {
         "model": "rlm",
+        "centering": "control",
         "correction_within": "bonferroni",
         "correction_global": "fdr_bh",
         "fdr": 1e-6,

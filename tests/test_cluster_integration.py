@@ -19,8 +19,10 @@ from proteoforge.schema import (
     CLUSTER_RESULT_COLUMNS,
     DPF_ID,
     IS_DISCORDANT,
+    PEPTIDE_ID,
     PROTEIN_ID,
     PROTEOFORM_MAPPING_COLUMNS,
+    RAW_P_VALUE,
 )
 
 CONDITIONS = {"control": ("S1", "S2", "S3"), "treated": ("S4", "S5", "S6")}
@@ -206,3 +208,85 @@ def test_pipeline_output_is_identical_across_runs_and_workers() -> None:
     for other in (again, parallel):
         assert other[0].equals(first[0])
         assert other[1].equals(first[1])
+
+
+@pytest.mark.parametrize("model", ["rlm", "wls"])
+def test_grand_mean_results_do_not_depend_on_the_named_control(model: str) -> None:
+    conditions = {
+        "a": ("S1", "S2", "S3"),
+        "b": ("S4", "S5", "S6", "S7"),
+        "c": ("S8", "S9", "S10"),
+    }
+    # Noise keeps the residual scale of every fit above zero.
+    rng = np.random.default_rng(13)
+    rows: list[dict[str, object]] = []
+    for protein, n_peptides in (("P1", 4), ("P2", 5), ("P3", 6)):
+        for i in range(n_peptides):
+            for condition, samples in conditions.items():
+                for sample in samples:
+                    value = 10.0 + i + rng.normal(scale=0.1)
+                    if protein == "P2" and i < 2 and condition == "b":
+                        value += 3.0
+                    if protein == "P3" and i == 5 and condition == "c":
+                        value -= 2.0
+                    rows.append(
+                        {
+                            "protein_id": protein,
+                            "peptide_id": f"PEP{i}",
+                            "sample_id": sample,
+                            "intensity": value,
+                            "is_real": True,
+                            "is_complete_missing": False,
+                        }
+                    )
+    frame = pl.DataFrame(rows)
+    keys = [PROTEIN_ID, PEPTIDE_ID]
+
+    def run(control: str) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
+        config = Config(
+            control_condition=control,
+            conditions=conditions,
+            centering="grand_mean",
+            model=model,
+            input_is_log2=True,
+            fdr=0.05,
+            n_jobs=1,
+        )
+        prepared = prepare(frame, config)
+        discordance = run_discordance(prepared)
+        clusters = run_cluster(prepared, discordance)
+        mapping = assign_proteoforms(prepared, discordance, clusters)
+        return prepared.peptides, discordance.table.sort(keys), mapping.table.sort(keys)
+
+    def partition(table: pl.DataFrame, label: str) -> set[frozenset[tuple[str, str]]]:
+        groups = table.group_by([PROTEIN_ID, label]).agg(pl.col(PEPTIDE_ID))
+        return {
+            frozenset((protein, peptide) for peptide in peptides)
+            for protein, peptides in zip(
+                groups.get_column(PROTEIN_ID),
+                groups.get_column(PEPTIDE_ID),
+                strict=True,
+            )
+        }
+
+    peptides, discordance, mapping = run("a")
+    assert discordance.get_column(IS_DISCORDANT).sum() >= 3
+
+    for control in ("b", "c"):
+        other_peptides, other_discordance, other_mapping = run(control)
+        assert (
+            other_peptides.get_column("intensity_normalized").to_list()
+            == peptides.get_column("intensity_normalized").to_list()
+        )
+        assert (
+            other_discordance.get_column(IS_DISCORDANT).to_list()
+            == discordance.get_column(IS_DISCORDANT).to_list()
+        )
+        # The reference level of the model changes the fit in its last digits.
+        np.testing.assert_allclose(
+            other_discordance.get_column(RAW_P_VALUE).to_numpy(),
+            discordance.get_column(RAW_P_VALUE).to_numpy(),
+            rtol=1e-6,
+        )
+        assert partition(other_mapping, CLUSTER_ID) == partition(mapping, CLUSTER_ID)
+        assert partition(other_mapping, DPF_ID) == partition(mapping, DPF_ID)
