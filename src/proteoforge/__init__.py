@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from importlib.metadata import PackageNotFoundError, version
 
+from proteoforge import plot
 from proteoforge._config import Config
 from proteoforge._discover import DiscoveryResult, discover
 from proteoforge._exceptions import (
     ProteoForgeError,
     ProteoForgeIOError,
+    ProteoForgeMissingExtraError,
     ProteoForgeParallelFallbackWarning,
     ProteoForgeScopeWarning,
     ProteoForgeValidationError,
@@ -44,6 +46,7 @@ __all__ = [
     "PreparedDataset",
     "ProteoForgeError",
     "ProteoForgeIOError",
+    "ProteoForgeMissingExtraError",
     "ProteoForgeParallelFallbackWarning",
     "ProteoForgeScopeWarning",
     "ProteoForgeValidationError",
@@ -54,6 +57,7 @@ __all__ = [
     "load_fixture_bundle",
     "p_adjust",
     "p_adjust_by_group",
+    "plot",
     "prepare",
     "prepare_from_parquet",
     "read_peptides",

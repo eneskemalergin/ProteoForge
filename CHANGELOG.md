@@ -13,6 +13,12 @@ All notable changes to ProteoForge are documented here. The format follows [Keep
   - `result.peptides` and `result.proteins` are the two tables of the results folder.
   - `result.save(out_dir)` writes the folder that `save_results()` writes.
   - `proteoforge run` calls `discover()`, so the command line and Python share one path.
+- **Figures** (`proteoforge.plot`): two figures of one protein, drawn with matplotlib from the result of `discover()`. They need the new `plots` extra: `pip install "proteoforge[plots]"`, with matplotlib 3.8.4 or newer.
+  - `plot.peptide_profiles(result, protein_id)`: one line per peptide through its median normalized intensity in each condition, colored by dPF. A filled marker is a discordant peptide.
+  - `plot.peptide_clusters(result, protein_id)`: the distances between the peptide profiles as a square map, with the peptides ordered by cluster and a dPF marker beside each row.
+  - Both return a matplotlib `Figure` that a notebook shows as the last value of a cell. They keep no pyplot state.
+  - Without matplotlib they raise `ProteoForgeMissingExtraError`, an `ImportError` that names the extra. Importing `proteoforge` does not import matplotlib.
+  - `plot` and `ProteoForgeMissingExtraError` join the public names.
 - **Public names** (`proteoforge`): `read_peptides`, `read_provenance`, `ProteoForgeError`, and `ProteoForgeParallelFallbackWarning` can be imported from the top-level package.
   - `ProteoForgeError` is the base class of every error the package raises.
   - `__all__` is the list of public names. A name under a submodule is internal unless it is in that list.

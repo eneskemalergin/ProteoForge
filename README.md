@@ -87,6 +87,12 @@ cd ProteoForge
 uv sync
 ```
 
+The [figures](#figures) need matplotlib 3.8.4 or newer, which the `plots` extra installs:
+
+```bash
+pip install "proteoforge[plots] @ git+https://github.com/eneskemalergin/ProteoForge.git"
+```
+
 Clustering, the RLM scale estimate, and the Hommel and q-value corrections use Numba; the first call compiles the kernels and caches them for later runs.
 
 ## Quick start
@@ -158,6 +164,25 @@ The peptide table is in long format, one row per peptide and sample, with column
 `prepare()` leaves out, with a warning, the samples that are not in the config and the proteins with fewer than `min_peptides` peptides (default 4). `dataset.dropped_proteins` lists those proteins with their peptide counts. Every other column of the table is carried: a column with one value per protein goes to `dataset.carried_protein_columns`, and a column with one value per peptide, such as a sequence or a start position, goes to `dataset.carried_peptide_columns`. A column that varies between the samples of a peptide is left out and named in a warning. `help(proteoforge.prepare)` lists every rule.
 
 For a table already in memory, pass a Polars `DataFrame` or `LazyFrame` to `discover()` or `prepare()`. For a file, pass its path to `discover()` or `prepare_from_parquet()`: the file is scanned lazily, only the columns the engine reads are loaded for the configured samples, and the extra columns are reduced to one row per peptide while they are read. To inspect the harmonized input without normalizing it, use `read_peptides(path, config)`.
+
+## Figures
+
+`proteoforge.plot` draws two figures of one protein from the result of `discover()`. It needs the `plots` extra (see [Installation](#installation)).
+
+```python
+from proteoforge import plot
+
+profiles = plot.peptide_profiles(result, "P12345")
+profiles.savefig("P12345_profiles.png", dpi=200)
+
+clusters = plot.peptide_clusters(result, "P12345")
+clusters.savefig("P12345_clusters.pdf")
+```
+
+- `peptide_profiles()`: one line per peptide through its median normalized intensity in each condition, the profile that was clustered. The canonical peptides are gray, each dPF of several peptides has its own color, and a discordant peptide on its own is black. A filled marker is a discordant peptide; an open one is a peptide that joined a dPF without being discordant itself.
+- `peptide_clusters()`: the Euclidean distances between those profiles as a square map, divided by the largest one. The peptides are ordered by cluster, a white gap separates two clusters, and the marker beside each row gives the peptide's dPF and call.
+
+Both return a matplotlib `Figure`. A notebook shows it when it is the last value of a cell; in a script, save it with `savefig()`. Without matplotlib, the two functions raise `ProteoForgeMissingExtraError`, which names the extra. Importing `proteoforge` does not import matplotlib.
 
 ## Documentation
 

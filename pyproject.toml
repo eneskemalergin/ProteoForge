@@ -30,8 +30,15 @@ dependencies = [
     "tqdm>=4.67",
 ]
 
+[project.optional-dependencies]
+# Figures of proteoforge.plot. 3.8.4 is the oldest release that installs with
+# NumPy 2.
+plots = ["matplotlib>=3.8.4"]
+
 [dependency-groups]
 dev = [
+    # The bound of the plots extra, so that the floors are tested with it.
+    "matplotlib>=3.8.4",
     "mypy>=1.16",
     "nox>=2025.5.0",
     "pandas>=2.2",

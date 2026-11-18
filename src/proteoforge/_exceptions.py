@@ -15,6 +15,10 @@ class ProteoForgeIOError(ProteoForgeError):
     """Raised when a file cannot be read, parsed, or written."""
 
 
+class ProteoForgeMissingExtraError(ProteoForgeError, ImportError):
+    """Raised when a feature needs an optional extra that is not installed."""
+
+
 class ProteoForgeParallelFallbackWarning(UserWarning):
     """Parallel discordance fitting fell back to the serial path."""
 

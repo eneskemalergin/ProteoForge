@@ -175,16 +175,17 @@ jobs:
           cache-suffix: floors
 
       - name: Install declared minimum versions
-        # Re-resolves every direct dependency at its lower bound; the runner's
-        # copy of uv.lock is rewritten and discarded with the job.
-        run: uv sync --resolution lowest-direct
+        # Re-resolves every direct dependency at its lower bound, the plots
+        # extra included; the runner's copy of uv.lock is rewritten and
+        # discarded with the job.
+        run: uv sync --resolution lowest-direct --extra plots
 
       - name: Report resolved versions
         run: >-
           uv run --no-sync python -c
-          "import numba, numpy, polars, tqdm, yaml;
+          "import matplotlib, numba, numpy, polars, tqdm, yaml;
           print('numpy', numpy.__version__, 'polars', polars.__version__, 'numba', numba.__version__,
-          'pyyaml', yaml.__version__, 'tqdm', tqdm.__version__)"
+          'pyyaml', yaml.__version__, 'tqdm', tqdm.__version__, 'matplotlib', matplotlib.__version__)"
 
       - name: Run tests at the floors
         run: uv run --no-sync pytest --no-cov -q
@@ -254,6 +255,13 @@ jobs:
           q = pf.p_adjust(np.array([0.001, 0.02, 0.5]), 'fdr_bh')
           assert q.shape == (3,) and np.all(np.isfinite(q))
           print('proteoforge', pf.__version__, 'from', pf.__file__)
+          # matplotlib is not a dependency of the wheel: a figure names the extra.
+          try:
+              pf.plot.peptide_profiles(None, 'P0')
+          except pf.ProteoForgeMissingExtraError as error:
+              assert 'proteoforge[plots]' in str(error), error
+          else:
+              raise SystemExit('no error for a figure without matplotlib')
           "
 
       - name: Run the command from the installed wheel
@@ -309,6 +317,28 @@ jobs:
           assert pl.read_parquet("results/peptides.parquet").height == 8
           assert pf.Config.from_yaml_path("results/config.yaml").control_condition == "control"
           print("results folder written by proteoforge", record["proteoforge_version"])
+          PY
+
+      - name: Draw the figures with the plots extra
+        # The extra that the missing-matplotlib error names installs what the
+        # figures need.
+        run: |
+          wheel=$(echo dist/*.whl)
+          uv pip install --python "$RUNNER_TEMP/smoke" "${wheel}[plots]"
+          cd "$RUNNER_TEMP"
+          "$RUNNER_TEMP/smoke/bin/python" - <<'PY'
+          from pathlib import Path
+
+          import matplotlib
+          import proteoforge as pf
+
+          config = pf.Config.from_yaml_path("results/config.yaml")
+          result = pf.discover("peptides.parquet", config)
+          pf.plot.peptide_profiles(result, "P0").savefig("profiles.png")
+          pf.plot.peptide_clusters(result, "P0").savefig("clusters.pdf")
+          assert Path("profiles.png").read_bytes().startswith(b"\x89PNG")
+          assert Path("clusters.pdf").read_bytes().startswith(b"%PDF")
+          print("figures drawn with matplotlib", matplotlib.__version__)
           PY
 
   audit:
