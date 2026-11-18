@@ -70,8 +70,11 @@ def prepare(
     - Required: ``protein_id``, ``peptide_id``, and ``sample_id`` of any type
       (cast to string), and a numeric ``intensity`` (cast to float64).
       Intensities are raw unless ``config.input_is_log2`` is true.
-    - Optional: the boolean masks ``is_real`` and ``is_complete_missing``, or a
-      float ``weight``. ``model="wls"`` needs the two masks or the weight.
+    - Optional: the masks ``is_real`` and ``is_complete_missing``, or a numeric
+      ``weight``. A mask holds true or false: as booleans, as the numbers 0
+      and 1, or as the text ``true`` and ``false`` in any letter case.
+      ``model="wls"`` needs the two masks or the weight, and reads the weight
+      alone when the table has one. The other model reads none of them.
     - A ``condition`` column is ignored. Conditions come from
       ``config.conditions``.
     - A protein group such as ``"A0A075B6K5;Q12345"`` is reduced to one
@@ -91,6 +94,11 @@ def prepare(
     - a sample in ``config.conditions`` that the table does not hold, fewer
       than two conditions, or a condition with fewer than two samples;
     - an extra column with the name of a result column, such as ``dpf_id``;
+    - a mask that holds anything but true and false, a ``weight`` that is not
+      numeric, and a ``provenance`` table with a column that the peptide table
+      already has;
+    - under ``model="wls"``, a mask without a value, and a weight that is
+      null, NaN, infinite, or negative;
     - a table in which no protein has ``config.min_peptides`` peptides.
 
     Left out, each with one ``ProteoForgeScopeWarning``:

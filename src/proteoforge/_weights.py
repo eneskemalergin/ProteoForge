@@ -36,7 +36,7 @@ def imputation_weights(
     is_complete_missing
         True where the peptide is condition-wide imputed (dense imputation).
     biological_weight
-        Weight for condition-wide imputed entries.
+        Weight for condition-wide imputed entries, at most ``measured_weight``.
     sparse_weight
         Weight for sparsely imputed entries.
     measured_weight
@@ -50,7 +50,8 @@ def imputation_weights(
     Raises
     ------
     ValueError
-        If the two masks differ in shape, or weight ordering is invalid.
+        If the two masks differ in shape, ``biological_weight`` is above
+        ``measured_weight``, or ``sparse_weight`` is not below it.
     """
     real = np.asarray(is_real, dtype=bool)
     dense = np.asarray(is_complete_missing, dtype=bool)
@@ -60,8 +61,11 @@ def imputation_weights(
             f"is_complete_missing {dense.shape}."
         )
         raise ValueError(msg)
-    if measured_weight <= biological_weight or measured_weight <= sparse_weight:
-        msg = "measured_weight must exceed both biological and sparse weights."
+    if biological_weight > measured_weight or sparse_weight >= measured_weight:
+        msg = (
+            "biological_weight cannot exceed measured_weight, and sparse_weight "
+            "must be below it."
+        )
         raise ValueError(msg)
 
     weights = np.where(

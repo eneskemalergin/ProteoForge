@@ -16,6 +16,7 @@ from proteoforge.io._harmonize import (
     resolve_protein_ids,
     resolve_protein_ids_lazy,
 )
+from proteoforge.io._provenance import coerce_provenance_columns
 from proteoforge.schema import (
     CANONICAL_PEPTIDE_COLUMNS,
     CONDITION,
@@ -33,6 +34,8 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
     from proteoforge._config import Config
+
+_PROVENANCE_COLUMNS = (IS_REAL, IS_COMPLETE_MISSING, WEIGHT)
 
 # The dtype each input column has once it is coerced.
 _INPUT_DTYPES: dict[str, type[pl.DataType]] = {
@@ -139,12 +142,15 @@ def materialize_peptide_table(
     samples_dropped_at_ingest: tuple[str, ...] = ()
     if isinstance(peptides, pl.LazyFrame):
         scoped, samples_dropped_at_ingest = _canonical_lazy_peptides(peptides, config)
-        frame = collect_peptides(scoped)
+        frame = coerce_provenance_columns(collect_peptides(scoped))
     elif peptide_table_ready(peptides, config):
         frame = peptides
     else:
         frame = _prepare_eager_peptides(peptides, config)
 
+    if frame.is_empty() and samples_dropped_at_ingest:
+        # The scan has rows, and none of them belongs to a configured sample.
+        raise missing_samples_error(sorted(config.selected_sample_ids))
     _require_rows(frame)
     return frame, samples_dropped_at_ingest
 
@@ -184,8 +190,10 @@ def ingest_peptides(
     if isinstance(peptides, pl.LazyFrame):
         scoped, samples_dropped_at_ingest = _canonical_lazy_peptides(peptides, config)
         names = scoped.collect_schema().names()
-        frame = collect_peptides(
-            scoped.select([name for name in names if name in INPUT_PEPTIDE_COLUMNS])
+        frame = coerce_provenance_columns(
+            collect_peptides(
+                scoped.select([name for name in names if name in INPUT_PEPTIDE_COLUMNS])
+            )
         )
         scope_prefiltered = True
     else:
@@ -203,7 +211,10 @@ def ingest_peptides(
         selected = list(config.selected_sample_ids)
         scoped = full.lazy().filter(pl.col(SAMPLE_ID).is_in(selected))
 
-    _require_rows(frame)
+    # A scan whose rows all belong to unlisted samples is not an empty table:
+    # the check of the configured samples reports which ones are missing.
+    if not (frame.is_empty() and samples_dropped_at_ingest):
+        _require_rows(frame)
     extra_columns = tuple(name for name in names if name not in INPUT_PEPTIDE_COLUMNS)
     extras = (
         scoped.select([PROTEIN_ID, PEPTIDE_ID, *extra_columns])
@@ -255,6 +266,10 @@ def _canonical_lazy_peptides(
         raise _unreadable(exc) from exc
     names = schema.names()
     _require_canonical_columns(names)
+    if not schema[INTENSITY].is_numeric():
+        # A text file without rows has no value to take a type from, so its
+        # columns are text: it is an empty table, not a wrong intensity column.
+        _require_rows(collect_peptides(lf.head(1)))
     _require_numeric_intensity(schema[INTENSITY])
     # IDs are cast before the sample filter: the filter compares them with the
     # configured sample IDs, which are strings.
@@ -282,9 +297,11 @@ def _prepare_eager_peptides(frame: pl.DataFrame, config: Config) -> pl.DataFrame
     if not frame_is_canonical(frame, config.column_map):
         frame = harmonize_columns(frame, config.column_map)
     _require_canonical_columns(frame.columns)
+    _require_rows(frame)
     _require_numeric_intensity(frame.schema[INTENSITY])
     # Cast first: resolving protein groups needs string protein IDs.
     frame = frame.with_columns(_coerce_peptide_exprs(frame.columns))
+    frame = coerce_provenance_columns(frame)
     if protein_ids_need_resolution(frame):
         frame = resolve_protein_ids(frame)
     return frame
@@ -322,6 +339,46 @@ def _require_rows(frame: pl.DataFrame) -> None:
         raise ProteoForgeValidationError(msg)
 
 
+def missing_samples_error(missing: list[str]) -> ProteoForgeValidationError:
+    """Return the error for configured samples that the peptide table lacks."""
+    msg = (
+        f"Config lists {len(missing)} sample(s) missing from the "
+        f"peptide table: {missing[:10]}. "
+        "Ensure configured samples appear in the input data."
+    )
+    return ProteoForgeValidationError(msg)
+
+
+def require_polars_table(
+    value: object, *, what: str, advice: str, lazy: bool = True
+) -> None:
+    """
+    Raise when ``value`` is not a Polars frame.
+
+    Parameters
+    ----------
+    value
+        The object that was passed as a table.
+    what
+        The table's role in the message, such as ``"peptide table"``.
+    advice
+        What to pass instead.
+    lazy
+        Whether a ``LazyFrame`` is accepted beside a ``DataFrame``.
+    """
+    if isinstance(value, (pl.DataFrame, pl.LazyFrame) if lazy else pl.DataFrame):
+        return
+    kind = type(value)
+    name = (
+        kind.__qualname__
+        if kind.__module__ == "builtins"
+        else f"{kind.__module__}.{kind.__qualname__}"
+    )
+    expected = "a Polars DataFrame or LazyFrame" if lazy else "a Polars DataFrame"
+    msg = f"The {what} must be {expected}, got {name}. {advice}"
+    raise ProteoForgeValidationError(msg)
+
+
 def require_ids(frame: pl.DataFrame, columns: tuple[str, ...]) -> None:
     """Raise when one of the ID ``columns`` holds a null."""
     counts = frame.select([pl.col(name).null_count() for name in columns]).row(0)
@@ -338,8 +395,14 @@ def _missing_id(column: str, n_null: int) -> ProteoForgeValidationError:
 
 
 def _coerce_peptide_exprs(columns: list[str]) -> list[pl.Expr]:
+    """
+    Casts for the ID, intensity and condition columns.
+
+    The provenance columns are typed by :func:`coerce_provenance_columns`,
+    which looks at their values: a cast would read any number but zero as true.
+    """
     return [
         pl.col(name).cast(dtype)
         for name, dtype in _INPUT_DTYPES.items()
-        if name in columns
+        if name in columns and name not in _PROVENANCE_COLUMNS
     ]

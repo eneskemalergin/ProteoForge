@@ -19,11 +19,31 @@ def test_three_tier_weights() -> None:
 
 
 def test_invalid_weight_order() -> None:
-    with pytest.raises(ValueError, match="must exceed"):
+    with pytest.raises(ValueError, match="cannot exceed measured_weight"):
         imputation_weights(
             np.array([True]),
             np.array([False]),
             biological_weight=2.0,
+        )
+
+
+def test_biological_weight_of_one_counts_a_dense_imputation_as_measured() -> None:
+    # 1.0 is the top of the range that Config accepts for wls_biological_weight.
+    is_real = np.array([True, False, False])
+    is_complete_missing = np.array([False, True, False])
+
+    weights = imputation_weights(is_real, is_complete_missing, biological_weight=1.0)
+
+    np.testing.assert_array_equal(weights, [1.0, 1.0, 1e-5])
+
+
+def test_sparse_weight_must_stay_below_the_measured_weight() -> None:
+    with pytest.raises(ValueError, match="sparse_weight must be below it"):
+        imputation_weights(
+            np.array([True]),
+            np.array([False]),
+            biological_weight=0.5,
+            sparse_weight=1.0,
         )
 
 

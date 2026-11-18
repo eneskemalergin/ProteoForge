@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import warnings
@@ -201,6 +202,18 @@ def test_save_results_config_reads_back_equal(run: Run, tmp_path: Path) -> None:
     assert Config.from_yaml_path(folder / "config.yaml") == run.dataset.config
 
 
+def test_run_record_repeats_every_setting_of_the_analysis(
+    run: Run, tmp_path: Path
+) -> None:
+    record = json.loads((save_results(tmp_path, *run) / "run.json").read_text())
+
+    # The design is in config.yaml. The names of the input columns and the
+    # worker count decide no number in the tables.
+    not_settings = {"conditions", "control_condition", "column_map", "n_jobs"}
+    fields = {field.name for field in dataclasses.fields(Config)}
+    assert set(record["settings"]) == fields - not_settings
+
+
 def test_save_results_run_record(run: Run, tmp_path: Path) -> None:
     record = json.loads((save_results(tmp_path, *run) / "run.json").read_text())
 
@@ -220,14 +233,21 @@ def test_save_results_run_record(run: Run, tmp_path: Path) -> None:
     assert sorted(record["dependencies"]) == ["numba", "numpy", "polars", "python"]
     assert record["input"] is None
     assert record["settings"] == {
+        "input_is_log2": True,
+        "min_peptides": 4,
         "model": "rlm",
         "centering": "control",
+        "wls_biological_weight": 0.5,
         "correction_within": "bonferroni",
         "correction_global": "fdr_bh",
         "fdr": 1e-6,
-        "min_peptides": 4,
-        "linkage": "ward",
         "cut": "hybrid_outlier",
+        "hybrid_outlier_threshold": 0.05,
+        "fixed_n_clusters": 2,
+        "cluster_min_clusters": 1,
+        "cluster_max_clusters": None,
+        "cluster_min_peptides": 2,
+        "linkage": "ward",
     }
     assert record["prepare"] == {
         "samples_used": ["S1", "S2", "S3", "S4", "S5", "S6"],

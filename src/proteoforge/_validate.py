@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
-import warnings
 from typing import TYPE_CHECKING
 
 import numpy as np
 import polars as pl
 
-from proteoforge._exceptions import ProteoForgeScopeWarning, ProteoForgeValidationError
+from proteoforge._exceptions import (
+    ProteoForgeScopeWarning,
+    ProteoForgeValidationError,
+    warn_at_caller,
+)
 from proteoforge._normalize import (
     normalize_control_relative_long,
     normalize_grand_mean_long,
@@ -17,7 +20,9 @@ from proteoforge.io._design import attach_conditions
 from proteoforge.io._ingest import (
     collect_peptides,
     ingest_peptides,
+    missing_samples_error,
     require_ids,
+    require_polars_table,
     sample_ids_in_frame,
 )
 from proteoforge.io._provenance import attach_provenance
@@ -90,6 +95,21 @@ def validate_and_prepare(
     ProteoForgeScopeWarning
         When samples, proteins, or extra columns are left out.
     """
+    require_polars_table(
+        peptides,
+        what="peptide table",
+        advice=(
+            "Pass a file path to prepare_from_parquet() or discover(), and "
+            "convert a pandas frame with polars.from_pandas()."
+        ),
+    )
+    if provenance is not None:
+        require_polars_table(
+            provenance,
+            what="provenance table",
+            advice="Read a file with read_provenance(), and collect a LazyFrame.",
+            lazy=False,
+        )
     ingested = ingest_peptides(peptides, config)
     _reject_result_column_names(ingested.extra_columns)
     frame = ingested.frame
@@ -180,9 +200,7 @@ def validate_and_prepare(
 
 
 def _warn_scope(message: str) -> None:
-    # Called from validate_and_prepare, which prepare() and prepare_from_parquet()
-    # call: level 4 is the line that called one of those two.
-    warnings.warn(message, ProteoForgeScopeWarning, stacklevel=4)
+    warn_at_caller(message, ProteoForgeScopeWarning)
 
 
 def _preview(values: list[str]) -> str:
@@ -227,23 +245,15 @@ def _apply_config_scope(
     if dropped_samples:
         preview = dropped_samples[:8]
         suffix = "..." if len(dropped_samples) > 8 else ""
-        # Same call depth as _warn_scope: the caller of prepare().
-        warnings.warn(
+        _warn_scope(
             f"Dropping {len(dropped_samples)} sample(s) not listed in "
             f"config.conditions: {preview}{suffix}. "
             f"Using conditions {list(config.condition_levels)} "
-            f"({len(selected)} samples).",
-            ProteoForgeScopeWarning,
-            stacklevel=4,
+            f"({len(selected)} samples)."
         )
 
     if missing_samples:
-        msg = (
-            f"Config lists {len(missing_samples)} sample(s) missing from the "
-            f"peptide table: {missing_samples[:10]}. "
-            "Ensure configured samples appear in the input data."
-        )
-        raise ProteoForgeValidationError(msg)
+        raise missing_samples_error(missing_samples)
 
     extra_samples = data_sample_set - selected
     if extra_samples and not scope_prefiltered:
@@ -338,6 +348,37 @@ def _validate_structure(
             "before prepare()."
         )
         raise ProteoForgeValidationError(msg)
+    if config.model == "wls":
+        _require_usable_provenance(frame)
+
+
+def _require_usable_provenance(frame: pl.DataFrame) -> None:
+    """
+    Raise when a provenance value that the weighted fit reads cannot be used.
+
+    A weight column is read alone, so the masks beside it are not checked.
+    """
+    if WEIGHT in frame.columns:
+        weight = pl.col(WEIGHT)
+        unusable = frame.filter(
+            weight.is_null() | weight.is_nan() | weight.is_infinite() | (weight < 0)
+        ).height
+        if unusable:
+            msg = (
+                f"Column '{WEIGHT}' has {unusable} value(s) that are missing, not "
+                "finite, or negative. Under model='wls' every row needs a weight "
+                "of zero or more."
+            )
+            raise ProteoForgeValidationError(msg)
+        return
+    for name in (IS_REAL, IS_COMPLETE_MISSING):
+        n_null = frame.get_column(name).null_count()
+        if n_null:
+            msg = (
+                f"Column '{name}' has {n_null} row(s) without a value. Under "
+                "model='wls' every row needs true or false there."
+            )
+            raise ProteoForgeValidationError(msg)
 
 
 def _provenance_columns_missing(frame: pl.DataFrame) -> bool:

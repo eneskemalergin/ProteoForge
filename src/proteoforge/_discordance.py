@@ -5,11 +5,9 @@ from __future__ import annotations
 import multiprocessing as mp
 import os
 import sys
-import warnings
-from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures import Future, ProcessPoolExecutor, as_completed
 from concurrent.futures.process import BrokenProcessPool
 from contextlib import contextmanager
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -19,6 +17,7 @@ import polars as pl
 from proteoforge._exceptions import (
     ProteoForgeParallelFallbackWarning,
     ProteoForgeValidationError,
+    warn_at_caller,
 )
 from proteoforge._layout import ProteinBlock, build_protein_blocks
 from proteoforge._progress import WeightedProgress
@@ -80,25 +79,34 @@ def _single_threaded_worker_env() -> Iterator[None]:
                 os.environ[name] = value
 
 
-def _spawn_main_usable() -> bool:
+@contextmanager
+def _main_module_hidden() -> Iterator[None]:
     """
-    Return whether ``spawn`` workers can start from this ``__main__``.
+    Start worker processes inside this block without the caller's main module.
 
-    A spawn worker re-runs the main module only when that module has a file.
-    A notebook cell and ``python -c`` have none, so there is nothing to
-    re-run and the pool starts. A main module read from standard input
-    reports its file as ``'<stdin>'``, which a worker cannot open, and
-    worker startup fails with ``BrokenProcessPool``.
+    A spawn worker begins by running the parent's main module again when that
+    module has a spec or a file. The workers of this pool call functions of
+    this package only, so they need nothing from it. Running it again would
+    repeat the caller's whole script in every worker: a script that calls the
+    fit outside an ``if __name__ == "__main__":`` block would then fit again
+    while its worker is still starting, which Python refuses, and a main
+    module read from standard input has no file that a worker could open.
+    With neither a spec nor a file, the workers leave the main module alone,
+    as they do for a notebook cell. Both are restored on exit.
     """
     main = sys.modules.get("__main__")
-    if main is None:
-        return False
-    main_file = getattr(main, "__file__", None)
-    if not main_file:
-        return True
-    if str(main_file).startswith("<"):
-        return False
-    return Path(main_file).is_file()
+    hidden = {
+        name: vars(main)[name]
+        for name in ("__spec__", "__file__")
+        if main is not None and name in vars(main)
+    }
+    for name in hidden:
+        setattr(main, name, None)
+    try:
+        yield
+    finally:
+        for name, value in hidden.items():
+            setattr(main, name, value)
 
 
 def _peptide_count_blocks(blocks: list[ProteinBlock]) -> int:
@@ -110,13 +118,11 @@ def _peptide_count_shape_group(blocks: list[ProteinBlock], indices: list[int]) -
 
 
 def _warn_parallel_fallback(reason: str) -> None:
-    warnings.warn(
+    warn_at_caller(
         "Parallel discordance fitting requested (n_jobs>1) but the process pool "
         f"is unavailable ({reason}). Falling back to serial fitting with "
-        "identical p-values. Run from a script file or a notebook, or pass "
-        "n_jobs=1 to silence this warning.",
+        "identical p-values. Pass n_jobs=1 to silence this warning.",
         ProteoForgeParallelFallbackWarning,
-        stacklevel=3,
     )
 
 
@@ -144,9 +150,10 @@ def run_discordance(
         interactive, in piped logs, or when ``TQDM_DISABLE`` is set.
     n_jobs
         Override ``config.n_jobs`` for shape-group parallelism (``1`` forces serial).
-        A notebook cell fits in parallel. When ``n_jobs>1`` but worker
-        processes cannot start, as with a program read from standard input,
-        fitting falls back to serial with
+        The worker processes start without the caller's main module, so a
+        script needs no ``if __name__ == "__main__":`` block, and a notebook
+        cell fits in parallel too. When ``n_jobs>1`` but the worker pool
+        fails, fitting falls back to serial with
         :class:`~proteoforge._exceptions.ProteoForgeParallelFallbackWarning`.
 
     Returns
@@ -155,7 +162,7 @@ def run_discordance(
         Per-peptide raw and adjusted p-values with discordance flags.
         ``metadata`` includes ``parallel_fallback`` and
         ``parallel_fallback_reason`` when shape-group parallelism was
-        requested but ran serially (standard input or pool failure).
+        requested but ran serially because the worker pool failed.
 
     Raises
     ------
@@ -430,6 +437,61 @@ def _apply_shape_group_results(
             status[start : start + chunk.size] = chunk_status
 
 
+_FitTask = tuple[str, list[ProteinBlock], _FitGroupKey, list[int]]
+_FitResult = list[tuple[int, npt.NDArray[np.float64], npt.NDArray[np.object_]]]
+
+
+def _start_fits(
+    workers: int, tasks: list[_FitTask]
+) -> tuple[ProcessPoolExecutor, dict[Future[_FitResult], int]]:
+    """
+    Create the worker pool and submit one fit per shape group.
+
+    Parameters
+    ----------
+    workers
+        Largest number of worker processes.
+    tasks
+        One payload of :func:`_fit_shape_group_task` per shape group.
+
+    Returns
+    -------
+    executor
+        The pool, to be shut down by the caller.
+    futures
+        The index of each task, by the future of its fit.
+
+    Raises
+    ------
+    BrokenProcessPool
+        If the operating system refuses the pool or one of its workers, for
+        example at a limit on the number of processes. The caller then fits
+        without workers, as for a pool that breaks later.
+    """
+    try:
+        executor = ProcessPoolExecutor(
+            max_workers=workers, mp_context=_PROCESS_POOL_CTX
+        )
+    except OSError as exc:
+        msg = f"the pool could not be created: {exc}"
+        raise BrokenProcessPool(msg) from exc
+    try:
+        # submit() starts the workers, so the main module is hidden here and
+        # nowhere else.
+        with _main_module_hidden():
+            futures = {
+                executor.submit(_fit_shape_group_task, task): idx
+                for idx, task in enumerate(tasks)
+            }
+    except BaseException as exc:
+        executor.shutdown(wait=False, cancel_futures=True)
+        if isinstance(exc, OSError):
+            msg = f"a worker could not be started: {exc}"
+            raise BrokenProcessPool(msg) from exc
+        raise
+    return executor, futures
+
+
 def _fit_shape_parallel(
     model: DiscordanceModel,
     blocks: list[ProteinBlock],
@@ -456,15 +518,8 @@ def _fit_shape_parallel(
         _peptide_count_shape_group(blocks, indices) for _key, indices in group_items
     ]
     with _single_threaded_worker_env():
-        executor = ProcessPoolExecutor(
-            max_workers=workers,
-            mp_context=_PROCESS_POOL_CTX,
-        )
+        executor, future_to_idx = _start_fits(workers, tasks)
         try:
-            future_to_idx = {
-                executor.submit(_fit_shape_group_task, task): idx
-                for idx, task in enumerate(tasks)
-            }
             results: list[
                 list[tuple[int, npt.NDArray[np.float64], npt.NDArray[np.object_]]]
             ] = [[] for _ in tasks]
@@ -519,28 +574,6 @@ def _fit_shape_streaming(
             show_progress=show_progress,
         )
         return raw, fit_status, _serial_meta()
-
-    if not _spawn_main_usable():
-        reason = (
-            "worker processes cannot re-run the main module, "
-            "for example one read from standard input"
-        )
-        _warn_parallel_fallback(reason)
-        raw, fit_status = _fit_shape_serial(
-            model,
-            blocks,
-            offsets,
-            group_items,
-            show_progress=show_progress,
-        )
-        return (
-            raw,
-            fit_status,
-            _serial_meta(
-                parallel_fallback=True,
-                parallel_fallback_reason=reason,
-            ),
-        )
 
     try:
         raw, fit_status = _fit_shape_parallel(

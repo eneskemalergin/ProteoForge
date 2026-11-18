@@ -16,6 +16,8 @@ from proteoforge.schema import (
     WEIGHT,
 )
 
+_MASKS = (IS_REAL, IS_COMPLETE_MISSING)
+
 
 def read_provenance(
     path: str | Path,
@@ -86,6 +88,86 @@ def provenance_from_frame(frame: pl.DataFrame) -> pl.DataFrame:
     ProteoForgeValidationError
         If key columns or value columns are missing.
     """
+    _require_provenance_columns(frame)
+    keys = [
+        pl.col(name).cast(pl.String) for name in (PROTEIN_ID, PEPTIDE_ID, SAMPLE_ID)
+    ]
+    return coerce_provenance_columns(frame.with_columns(keys))
+
+
+def coerce_provenance_columns(frame: pl.DataFrame) -> pl.DataFrame:
+    """
+    Give the provenance columns of ``frame`` their types.
+
+    The masks become Boolean and the weight Float64. A mask may arrive as
+    Boolean, as numbers that are all 0 or 1, or as text that reads ``true`` or
+    ``false`` in any letter case. A weight may have any numeric type. A null
+    stays a null: whether a value may be missing is decided where the column
+    is read.
+
+    Parameters
+    ----------
+    frame
+        Table that may hold ``is_real``, ``is_complete_missing``, or ``weight``.
+
+    Returns
+    -------
+    polars.DataFrame
+        ``frame`` with those columns typed; unchanged when it has none of them.
+
+    Raises
+    ------
+    ProteoForgeValidationError
+        If a mask holds anything but true and false, or the weight is not
+        numeric.
+    """
+    typed = [_mask_expr(frame, name) for name in _MASKS if name in frame.columns]
+    if WEIGHT in frame.columns:
+        typed.append(_weight_expr(frame.schema[WEIGHT]))
+    return frame.with_columns(typed) if typed else frame
+
+
+def _mask_expr(frame: pl.DataFrame, name: str) -> pl.Expr:
+    """Return the mask ``name`` as a Boolean expression, or raise for other values."""
+    dtype = frame.schema[name]
+    column = pl.col(name)
+    if dtype == pl.Boolean:
+        return column
+    if dtype == pl.Null:
+        return column.cast(pl.Boolean)
+    if dtype.is_numeric():
+        # A plain cast would read every number but zero as true. The values
+        # are compared one by one: is_in does not mix integer and float types.
+        reads_true = column == 1
+        is_valid = reads_true | (column == 0)
+    elif dtype == pl.String or isinstance(dtype, (pl.Categorical, pl.Enum)):
+        text = column.cast(pl.String).str.strip_chars().str.to_lowercase()
+        reads_true = text == "true"
+        is_valid = reads_true | (text == "false")
+    else:
+        msg = f"Column '{name}' must hold true or false, but it holds {dtype} values."
+        raise ProteoForgeValidationError(msg)
+    other = frame.filter(column.is_not_null() & ~is_valid).get_column(name)
+    if not other.is_empty():
+        examples = other.unique(maintain_order=True).head(3).to_list()
+        msg = (
+            f"Column '{name}' must hold true or false, but {other.len()} row(s) "
+            f"hold something else, such as {examples}."
+        )
+        raise ProteoForgeValidationError(msg)
+    return reads_true.alias(name)
+
+
+def _weight_expr(dtype: pl.DataType) -> pl.Expr:
+    """Return the weight as a Float64 expression, or raise when it is not numeric."""
+    if dtype.is_numeric() or dtype == pl.Null:
+        return pl.col(WEIGHT).cast(pl.Float64)
+    msg = f"Column '{WEIGHT}' must be numeric, but it holds {dtype} values."
+    raise ProteoForgeValidationError(msg)
+
+
+def _require_provenance_columns(frame: pl.DataFrame) -> None:
+    """Raise when a provenance table lacks a key column or every value column."""
     key_cols = {PROTEIN_ID, PEPTIDE_ID, SAMPLE_ID}
     value_cols = {IS_REAL, IS_COMPLETE_MISSING, WEIGHT}
     missing_keys = key_cols - set(frame.columns)
@@ -99,20 +181,6 @@ def provenance_from_frame(frame: pl.DataFrame) -> pl.DataFrame:
     if not value_cols.intersection(frame.columns):
         msg = f"Provenance table must include at least one of: {sorted(value_cols)}."
         raise ProteoForgeValidationError(msg)
-
-    casts: list[pl.Expr] = [
-        pl.col(PROTEIN_ID).cast(pl.String),
-        pl.col(PEPTIDE_ID).cast(pl.String),
-        pl.col(SAMPLE_ID).cast(pl.String),
-    ]
-    if IS_REAL in frame.columns:
-        casts.append(pl.col(IS_REAL).cast(pl.Boolean))
-    if IS_COMPLETE_MISSING in frame.columns:
-        casts.append(pl.col(IS_COMPLETE_MISSING).cast(pl.Boolean))
-    if WEIGHT in frame.columns:
-        casts.append(pl.col(WEIGHT).cast(pl.Float64))
-
-    return frame.with_columns(casts)
 
 
 def attach_provenance(peptides: pl.DataFrame, provenance: pl.DataFrame) -> pl.DataFrame:
@@ -134,14 +202,28 @@ def attach_provenance(peptides: pl.DataFrame, provenance: pl.DataFrame) -> pl.Da
     Raises
     ------
     ProteoForgeValidationError
-        If provenance keys do not align with the peptide table.
+        If the provenance table lacks a key column or every value column, if
+        one of its value columns holds values of the wrong kind, if the
+        peptide table already has one of its value columns, or if its keys do
+        not align with the peptide table.
     """
+    _require_provenance_columns(provenance)
+    provenance = coerce_provenance_columns(provenance)
     key_cols = [PROTEIN_ID, PEPTIDE_ID, SAMPLE_ID]
     prov_cols = [
         col
         for col in (IS_REAL, IS_COMPLETE_MISSING, WEIGHT)
         if col in provenance.columns
     ]
+    in_both = [col for col in prov_cols if col in peptides.columns]
+    if in_both:
+        # A join would keep the peptide table's values and drop the others
+        # without a word.
+        msg = (
+            f"The peptide table and the provenance table both have the column(s) "
+            f"{in_both}. Keep them in one of the two."
+        )
+        raise ProteoForgeValidationError(msg)
 
     joined = peptides.join(
         provenance.select([*key_cols, *prov_cols]),

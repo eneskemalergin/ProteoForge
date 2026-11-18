@@ -52,6 +52,27 @@ PROTEINS_TSV = "proteins.tsv"
 CONFIG_YAML = "config.yaml"
 RUN_JSON = "run.json"
 
+# The settings that run.json repeats: every field of Config but the design
+# (config.yaml holds it, and the record lists its samples), the names of the
+# input columns, and the worker count.
+RECORDED_SETTINGS = (
+    "input_is_log2",
+    "min_peptides",
+    "model",
+    "centering",
+    "wls_biological_weight",
+    "correction_within",
+    "correction_global",
+    "fdr",
+    "cut",
+    "hybrid_outlier_threshold",
+    "fixed_n_clusters",
+    "cluster_min_clusters",
+    "cluster_max_clusters",
+    "cluster_min_peptides",
+    "linkage",
+)
+
 _PEPTIDE_KEY = (PROTEIN_ID, PEPTIDE_ID)
 
 
@@ -84,7 +105,7 @@ def save_results(
       reads it back to an equal ``Config``.
     - ``run.json``: the format version, the ProteoForge and dependency
       versions, the input file name and sha256 when the data came from a
-      file, the statistical settings, the samples used and left out, the
+      file, every setting of the analysis, the samples used and left out, the
       dropped proteins with their peptide counts, the carried and left-out
       input columns, and the result counts.
 
@@ -279,16 +300,7 @@ def _run_record(
             if input_file is None
             else {"file": input_file, "sha256": metadata.get("input_sha256")}
         ),
-        "settings": {
-            "model": config.model,
-            "centering": config.centering,
-            "correction_within": config.correction_within,
-            "correction_global": config.correction_global,
-            "fdr": config.fdr,
-            "min_peptides": config.min_peptides,
-            "linkage": config.linkage,
-            "cut": config.cut,
-        },
+        "settings": {name: getattr(config, name) for name in RECORDED_SETTINGS},
         "prepare": {
             "samples_used": list(dataset.sample_ids),
             "samples_dropped": _strings(metadata.get("samples_dropped")),

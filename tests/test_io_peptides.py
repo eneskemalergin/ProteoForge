@@ -7,7 +7,7 @@ from dataclasses import replace
 import polars as pl
 import pytest
 
-from proteoforge import Config, ProteoForgeIOError
+from proteoforge import Config, ProteoForgeIOError, ProteoForgeValidationError
 from proteoforge.io import materialize_peptide_table, read_peptides
 from proteoforge.io._harmonize import select_representative_protein
 
@@ -48,6 +48,20 @@ def test_read_peptides_rejects_a_file_that_is_not_parquet(
     path.write_text("not a parquet file")
 
     with pytest.raises(ProteoForgeIOError, match="Cannot read peptide file"):
+        read_peptides(path, minimal_config)
+
+
+def test_read_peptides_names_the_missing_samples_of_a_file_with_other_samples(
+    minimal_peptides_frame, minimal_config, tmp_path
+) -> None:
+    path = tmp_path / "peptides.parquet"
+    other_runs = "run_" + pl.col("sample_id")
+    minimal_peptides_frame.with_columns(sample_id=other_runs).write_parquet(path)
+
+    with pytest.raises(
+        ProteoForgeValidationError,
+        match=r"Config lists 4 sample\(s\) missing from the peptide table",
+    ):
         read_peptides(path, minimal_config)
 
 

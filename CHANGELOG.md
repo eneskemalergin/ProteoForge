@@ -43,7 +43,31 @@ All notable changes to ProteoForge are documented here. The format follows [Keep
 
 ### Fixed
 
-- **Parallel fitting in notebooks** (`run_discordance()`): a notebook cell and `python -c` fit with the requested number of workers. They ran on one core with a `ProteoForgeParallelFallbackWarning`, because a main module without a file was taken for one that worker processes cannot start from. A program read from standard input still falls back to one core.
+- **Parallel fitting wherever the program starts** (`run_discordance()`): the fit uses the requested number of workers from a script without an `if __name__ == "__main__":` block, a notebook cell, `python -c`, and a program read from standard input. All four ran on one core with a `ProteoForgeParallelFallbackWarning`.
+  - The worker processes start without the caller's main module. They ran it again, so a script without the block failed inside every worker with a traceback before the fit fell back.
+  - A notebook cell, `python -c`, and standard input were refused before any worker started, because a main module without a file of its own was taken for one that workers cannot start from.
+  - The fallback to one core remains for a worker pool that fails for another reason.
+- **A biological weight of 1** (`Config.wls_biological_weight`): the WLS fit accepts 1, the top of the range the setting documents. The value passed the configuration check and then stopped the fit with a `ValueError`.
+- **Where a warning points** (`ProteoForgeParallelFallbackWarning`): the warning names the line of your code that made the call, as a `ProteoForgeScopeWarning` does. It named a line inside the package.
+- **A text table without rows** (`prepare()`, `prepare_from_parquet()`): a CSV or TSV file that holds a header and no rows is rejected as an empty peptide table, and so is an empty frame of text columns. The message said that `intensity` must be numeric.
+- **Workers the system refuses** (`run_discordance()`): when the operating system refuses the worker pool or one of its processes, for example at a limit on the number of processes, the fit runs on one core with a `ProteoForgeParallelFallbackWarning`. It stopped with an `OSError`.
+- **Config values of the wrong type** (`Config`): a setting whose value has the wrong type is rejected with `ProteoForgeValidationError`, and the message names the setting.
+  - A list or a mapping for `model` or `cut` raised a `TypeError`, which the command line showed as a traceback.
+  - A number with a fraction for an integer setting, such as `min_peptides: 2.5`, lost its fraction without a word. `true` and `false` were read as 1 and 0, for an integer and for a numeric setting.
+  - A number written as text, such as `"5"`, and a whole number written with a fraction, such as `5.0`, are accepted as before.
+- **Input mistakes named by their cause** (`prepare()`, `discover()`, `read_peptides()`): four mistakes get a message that says what is wrong.
+  - A file in which no row belongs to a configured sample is rejected for the samples that are missing, as a frame is. It was rejected as an empty peptide table.
+  - A peptide table or a provenance table that is not a Polars frame, such as a file path or a pandas frame, is rejected with `ProteoForgeValidationError`. It raised an `AttributeError`.
+  - A provenance table with a column that the peptide table already has is rejected. The peptide table's values were used and the given ones dropped without a word.
+  - A provenance frame without a key column is rejected with the message a provenance file gets. It raised an error of Polars.
+- **Provenance values are checked** (`prepare()`, `discover()`, `read_provenance()`): a value of `is_real`, `is_complete_missing`, or `weight` that cannot be what the column holds is rejected with `ProteoForgeValidationError`, and the message names the column.
+  - A mask is read from Boolean values, from the numbers 0 and 1, and from the text `true` and `false` in any letter case. Any other value is rejected. Text masks in a provenance frame were all read as true, a number other than 0 counted as true, and text masks in the peptide table raised an error of Polars.
+  - Under `model: wls`, a mask without a value is rejected, and so is a weight that is missing, not finite, or negative. One such weight left every peptide of its protein without a p-value, and a missing mask was read as false.
+  - A `weight` column that is not numeric is rejected by name. It raised an error of Polars.
+  - A provenance table has to be a `DataFrame`. A `LazyFrame` is rejected with that advice.
+- **Settings in the run record** (`run.json`): `settings` repeats every setting of the analysis. It held eight of them and left out `input_is_log2`, `wls_biological_weight`, and the five clustering settings beside `cut` and `linkage`.
+  - The design, the names of the input columns, and `n_jobs` stay in `config.yaml` only.
+  - The format version stays 1: keys were added, and none was removed or changed.
 
 ### Removed
 

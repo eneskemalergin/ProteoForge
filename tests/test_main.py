@@ -121,6 +121,7 @@ def test_run_refuses_earlier_results_without_overwrite(
         ("valid", "missing.yaml", "Config file not found"),
         ("valid", "broken.yaml", "Config is not valid YAML"),
         ("valid", "wrong_value.yaml", "Config value 'fdr' must be a number"),
+        ("valid", "list_for_model.yaml", "model '['rlm']' is not supported"),
         ("valid", "other_samples.yaml", "missing from the peptide table"),
     ],
     ids=[
@@ -129,6 +130,7 @@ def test_run_refuses_earlier_results_without_overwrite(
         "missing-config",
         "unreadable-config",
         "wrong-config-value",
+        "list-for-a-name",
         "validation-error",
     ],
 )
@@ -146,6 +148,11 @@ def test_run_reports_one_error_line_and_exits_nonzero(
         "control_condition: control\n"
         "conditions:\n  control: [S1, S2]\n  treated: [S3, S4]\n"
         "fdr: high\n"
+    )
+    (tmp_path / "list_for_model.yaml").write_text(
+        "control_condition: control\n"
+        "conditions:\n  control: [S1, S2]\n  treated: [S3, S4]\n"
+        "model: [rlm]\n"
     )
     (tmp_path / "other_samples.yaml").write_text(
         "control_condition: control\n"
@@ -228,6 +235,64 @@ def test_run_reports_an_output_folder_it_cannot_create(
     assert captured.err.startswith("proteoforge: error: Cannot write results to ")
     assert captured.err.count("\n") == 1
     assert "Traceback" not in captured.err
+
+
+def test_run_names_the_missing_samples_of_a_table_with_other_samples(
+    fixtures_dir: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    table = pl.read_parquet(fixtures_dir / "minimal_long.parquet")
+    renamed = table.with_columns(sample_id="run_" + pl.col("sample_id"))
+    renamed.write_csv(tmp_path / "peptides.csv")
+
+    code = main(
+        [
+            "run",
+            str(tmp_path / "peptides.csv"),
+            "--config",
+            str(fixtures_dir / "minimal_config.yaml"),
+            "--out",
+            str(tmp_path / "results"),
+        ]
+    )
+
+    assert code == 1
+    warning, error = capsys.readouterr().err.splitlines()
+    assert warning.startswith("proteoforge: warning: Dropping 4 sample(s) not listed")
+    assert error.startswith(
+        "proteoforge: error: Config lists 4 sample(s) missing from the peptide table"
+    )
+    assert not (tmp_path / "results").exists()
+
+
+def test_run_names_a_weight_it_cannot_use(
+    fixtures_dir: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    table = pl.read_parquet(fixtures_dir / "minimal_long.parquet")
+    first = pl.int_range(pl.len()) == 0
+    weighted = table.with_columns(weight=pl.when(first).then(-0.5).otherwise(1.0))
+    weighted.write_csv(tmp_path / "peptides.csv")
+    (tmp_path / "config.yaml").write_text(
+        "control_condition: control\n"
+        "conditions:\n  control: [S1, S2]\n  treated: [S3, S4]\n"
+        "model: wls\n"
+    )
+
+    code = main(
+        [
+            "run",
+            str(tmp_path / "peptides.csv"),
+            "--config",
+            str(tmp_path / "config.yaml"),
+            "--out",
+            str(tmp_path / "results"),
+        ]
+    )
+
+    assert code == 1
+    error = capsys.readouterr().err
+    assert error.startswith("proteoforge: error: Column 'weight' has 1 value(s)")
+    assert error.count("\n") == 1
+    assert not (tmp_path / "results").exists()
 
 
 def test_run_prints_scope_warnings_as_one_line_each(

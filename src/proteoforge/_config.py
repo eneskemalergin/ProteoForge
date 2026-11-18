@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import json
+import operator
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
-from typing import Any, Literal, Self
+from typing import Any, Literal, Self, SupportsIndex
 
 from proteoforge._exceptions import ProteoForgeIOError, ProteoForgeValidationError
 from proteoforge.types import ColumnMap, DesignTable
@@ -17,35 +18,61 @@ CenteringMethod = Literal["control", "grand_mean"]
 _VALID_MODELS: frozenset[str] = frozenset({"rlm", "wls"})
 
 
+def _whole_number(value: object) -> int | None:
+    """
+    Return ``value`` as an integer, or None when it is not a whole number.
+
+    A number with a fraction is not rounded, and true and false are not 1 and
+    0: either would run the analysis under a setting the file does not state.
+    """
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, float):
+        return int(value) if value.is_integer() else None
+    if isinstance(value, str):
+        try:
+            return int(value)
+        except ValueError:
+            return None
+    # int, and the integer types of NumPy.
+    return operator.index(value) if isinstance(value, SupportsIndex) else None
+
+
 def _optional_int(value: object) -> int | None:
     if value is None:
         return None
-    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
-        msg = "cluster_max_clusters must be an integer or null."
-        raise ProteoForgeValidationError(msg)
-    try:
-        return int(value)
-    except ValueError:
+    number = _whole_number(value)
+    if number is None:
         msg = f"cluster_max_clusters must be an integer or null, got {value!r}."
-        raise ProteoForgeValidationError(msg) from None
+        raise ProteoForgeValidationError(msg)
+    return number
 
 
 def _as_int(data: dict[str, Any], key: str, default: int) -> int:
     value = data.get(key, default)
-    try:
-        return int(value)
-    except (TypeError, ValueError):
+    number = _whole_number(value)
+    if number is None:
         msg = f"Config value '{key}' must be an integer, got {value!r}."
-        raise ProteoForgeValidationError(msg) from None
+        raise ProteoForgeValidationError(msg)
+    return number
 
 
 def _as_float(data: dict[str, Any], key: str, default: float) -> float:
     value = data.get(key, default)
+    msg = f"Config value '{key}' must be a number, got {value!r}."
+    # float() would read true and false as 1 and 0.
+    if isinstance(value, bool):
+        raise ProteoForgeValidationError(msg)
     try:
         return float(value)
     except (TypeError, ValueError):
-        msg = f"Config value '{key}' must be a number, got {value!r}."
         raise ProteoForgeValidationError(msg) from None
+
+
+def _is_one_of(value: object, names: frozenset[str]) -> bool:
+    """Whether ``value`` is one of ``names``; a list or a mapping is not."""
+    # The type is checked first: an unhashable value cannot be looked up.
+    return isinstance(value, str) and value in names
 
 
 def _as_bool(data: dict[str, Any], key: str, default: bool) -> bool:
@@ -174,22 +201,19 @@ class Config:
         if not 0.0 < self.wls_biological_weight <= 1.0:
             msg = "wls_biological_weight must be in (0, 1]."
             raise ProteoForgeValidationError(msg)
-        if self.model not in _VALID_MODELS:
+        if not _is_one_of(self.model, _VALID_MODELS):
             valid = sorted(_VALID_MODELS)
             msg = f"model '{self.model}' is not supported. Valid: {valid}."
             raise ProteoForgeValidationError(msg)
-        if (
-            not isinstance(self.centering, str)
-            or self.centering not in _VALID_CENTERING
-        ):
+        if not _is_one_of(self.centering, _VALID_CENTERING):
             valid = sorted(_VALID_CENTERING)
             msg = f"centering '{self.centering}' is not supported. Valid: {valid}."
             raise ProteoForgeValidationError(msg)
-        if self.cut not in _VALID_CUT_STRATEGIES:
+        if not _is_one_of(self.cut, _VALID_CUT_STRATEGIES):
             valid = sorted(_VALID_CUT_STRATEGIES)
             msg = f"cut '{self.cut}' is not supported. Valid: {valid}."
             raise ProteoForgeValidationError(msg)
-        if self.linkage not in _VALID_LINKAGE_METHODS:
+        if not _is_one_of(self.linkage, _VALID_LINKAGE_METHODS):
             valid = sorted(_VALID_LINKAGE_METHODS)
             msg = f"linkage '{self.linkage}' is not supported. Valid: {valid}."
             raise ProteoForgeValidationError(msg)
@@ -215,7 +239,7 @@ class Config:
 
         for field_name in ("correction_within", "correction_global"):
             method = getattr(self, field_name)
-            if method is None or method not in VALID_METHODS:
+            if not isinstance(method, str) or method not in VALID_METHODS:
                 valid = sorted(str(m) for m in VALID_METHODS if m is not None)
                 msg = (
                     f"{field_name} '{method}' is not a supported correction "

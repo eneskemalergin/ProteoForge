@@ -389,6 +389,14 @@ def test_config_from_yaml_rejects_invalid_yaml() -> None:
         ("cluster_max_clusters", "two", "cluster_max_clusters must be an integer"),
         ("column_map", "Protein", "column_map must be a mapping"),
         ("column_map", {"protein": "Protein"}, r"unknown key\(s\) \['protein'\]"),
+        ("min_peptides", 2.5, "'min_peptides' must be an integer, got 2.5"),
+        ("n_jobs", True, "'n_jobs' must be an integer, got True"),
+        ("cluster_max_clusters", 2.5, "must be an integer or null, got 2.5"),
+        ("cluster_max_clusters", True, "must be an integer or null, got True"),
+        ("wls_biological_weight", True, "must be a number, got True"),
+        ("model", ["rlm"], r"model '\['rlm'\]' is not supported"),
+        ("cut", {"rule": "elbow"}, r"cut '\{'rule': 'elbow'\}' is not supported"),
+        ("centering", ["control"], r"centering '\['control'\]' is not supported"),
     ],
     ids=[
         "text-for-number",
@@ -399,6 +407,14 @@ def test_config_from_yaml_rejects_invalid_yaml() -> None:
         "text-for-optional-integer",
         "text-for-column-map",
         "unknown-column-map-key",
+        "fraction-for-integer",
+        "boolean-for-integer",
+        "fraction-for-optional-integer",
+        "boolean-for-optional-integer",
+        "boolean-for-number",
+        "list-for-model",
+        "mapping-for-cut",
+        "list-for-centering",
     ],
 )
 def test_config_from_dict_names_the_key_with_a_wrong_value(
@@ -424,3 +440,30 @@ def test_config_from_dict_accepts_numbers_written_as_text() -> None:
     )
     assert config.fdr == 0.01
     assert config.min_peptides == 5
+
+
+def test_config_from_dict_accepts_a_whole_number_written_with_a_fraction() -> None:
+    config = Config.from_dict(
+        {
+            "control_condition": "control",
+            "conditions": {"control": ["S1", "S2"], "treated": ["S3", "S4"]},
+            "min_peptides": 5.0,
+            "cluster_max_clusters": 3.0,
+        }
+    )
+    assert (config.min_peptides, config.cluster_max_clusters) == (5, 3)
+    assert isinstance(config.min_peptides, int)
+    assert isinstance(config.cluster_max_clusters, int)
+
+
+@pytest.mark.parametrize(
+    "field", ["model", "cut", "linkage", "correction_within", "correction_global"]
+)
+def test_config_rejects_a_list_where_it_takes_a_name(field: str) -> None:
+    # A list cannot be hashed, so looking it up among the names would raise.
+    with pytest.raises(ProteoForgeValidationError, match=field):
+        Config(
+            control_condition="control",
+            conditions={"control": ("S1", "S2"), "treated": ("S3", "S4")},
+            **{field: ["ward"]},  # type: ignore[arg-type]
+        )

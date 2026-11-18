@@ -1,6 +1,13 @@
-"""ProteoForge exception hierarchy."""
+"""ProteoForge exceptions and warnings."""
 
 from __future__ import annotations
+
+import os
+import warnings
+from pathlib import Path
+
+# Every module of the package is under this folder.
+_PACKAGE_DIR = f"{Path(__file__).parent}{os.sep}"
 
 
 class ProteoForgeError(Exception):
@@ -25,3 +32,21 @@ class ProteoForgeParallelFallbackWarning(UserWarning):
 
 class ProteoForgeScopeWarning(UserWarning):
     """Samples, proteins, or input columns were left out of a run."""
+
+
+def warn_at_caller(message: str, category: type[Warning]) -> None:
+    """
+    Issue a warning that names the line of the calling code.
+
+    The warning is attributed to the nearest frame outside this package, so
+    it names the same line whichever public function was called and however
+    deep inside it the warning is raised.
+
+    Parameters
+    ----------
+    message
+        Warning text.
+    category
+        Warning class.
+    """
+    warnings.warn(message, category, skip_file_prefixes=(_PACKAGE_DIR,))

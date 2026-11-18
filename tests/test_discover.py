@@ -12,6 +12,7 @@ from proteoforge import (
     Config,
     DiscoveryResult,
     ProteoForgeIOError,
+    ProteoForgeScopeWarning,
     ProteoForgeValidationError,
     assign_proteoforms,
     discover,
@@ -34,6 +35,31 @@ def _stage_calls(path: Path, config: Config) -> DiscoveryResult:
     clusters = run_cluster(dataset, discordance)
     mapping = assign_proteoforms(dataset, discordance, clusters)
     return DiscoveryResult(dataset, discordance, clusters, mapping)
+
+
+@pytest.mark.parametrize(
+    "entry", ["prepare", "prepare_from_parquet", "discover-frame", "discover-path"]
+)
+def test_scope_warning_names_the_calling_line_whatever_function_is_called(
+    fixtures_dir: Path, minimal_config: Config, tmp_path: Path, entry: str
+) -> None:
+    # P22222 keeps three peptides, one below min_peptides, so it is left out.
+    frame = pl.read_parquet(fixtures_dir / "minimal_long.parquet").filter(
+        (pl.col("protein_id") != "P22222") | (pl.col("peptide_id") != "PEP4")
+    )
+    path = tmp_path / "peptides.parquet"
+    frame.write_parquet(path)
+    calls = {
+        "prepare": lambda: prepare(frame, minimal_config),
+        "prepare_from_parquet": lambda: prepare_from_parquet(path, minimal_config),
+        "discover-frame": lambda: discover(frame, minimal_config),
+        "discover-path": lambda: discover(path, minimal_config),
+    }
+
+    with pytest.warns(ProteoForgeScopeWarning, match="Dropped 1 protein") as caught:
+        calls[entry]()
+
+    assert [warning.filename for warning in caught] == [__file__]
 
 
 def test_discover_returns_the_results_of_the_four_stage_calls(

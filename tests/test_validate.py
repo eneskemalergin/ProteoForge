@@ -216,6 +216,89 @@ def test_prepare_carries_nothing_when_every_extra_column_is_left_out(
     assert list(dataset.metadata["extra_columns_left_out"].values()) == [reason]
 
 
+@pytest.mark.parametrize("suffix", [".csv", ".tsv"])
+def test_prepare_reports_a_text_file_with_a_header_and_no_rows_as_empty(
+    tmp_path, minimal_config, suffix: str
+) -> None:
+    from proteoforge import prepare_from_parquet
+
+    # Without a row, a delimited file gives every column the text type.
+    separator = "," if suffix == ".csv" else "\t"
+    path = tmp_path / f"peptides{suffix}"
+    header = ["protein_id", "peptide_id", "sample_id", "intensity"]
+    path.write_text(separator.join(header) + "\n", encoding="utf-8")
+
+    with pytest.raises(ProteoForgeValidationError, match="Peptide table is empty"):
+        prepare_from_parquet(path, minimal_config)
+
+
+def test_prepare_reports_an_empty_frame_of_text_columns_as_empty(
+    minimal_config,
+) -> None:
+    frame = pl.DataFrame(
+        schema={
+            "protein_id": pl.String,
+            "peptide_id": pl.String,
+            "sample_id": pl.String,
+            "intensity": pl.String,
+        }
+    )
+
+    with pytest.raises(ProteoForgeValidationError, match="Peptide table is empty"):
+        prepare(frame, minimal_config)
+
+
+@pytest.mark.parametrize("suffix", [".parquet", ".csv"])
+def test_prepare_names_the_missing_samples_of_a_file_with_other_samples(
+    tmp_path, minimal_peptides_frame, minimal_config, suffix: str
+) -> None:
+    from proteoforge import prepare_from_parquet
+
+    # The file has rows, and none of them belongs to a configured sample.
+    other_runs = "run_" + pl.col("sample_id")
+    renamed = minimal_peptides_frame.with_columns(sample_id=other_runs)
+    path = tmp_path / f"peptides{suffix}"
+    if suffix == ".parquet":
+        renamed.write_parquet(path)
+    else:
+        renamed.write_csv(path)
+
+    with (
+        pytest.warns(ProteoForgeScopeWarning, match=r"Dropping 4 sample\(s\)"),
+        pytest.raises(
+            ProteoForgeValidationError,
+            match=r"Config lists 4 sample\(s\) missing from the peptide table: "
+            r"\['S1', 'S2', 'S3', 'S4'\]",
+        ),
+    ):
+        prepare_from_parquet(path, minimal_config)
+
+
+@pytest.mark.parametrize(
+    ("table", "got"),
+    [("peptides.csv", "got str"), ({"protein_id": ["P1"]}, "got dict")],
+    ids=["path", "mapping"],
+)
+def test_prepare_rejects_a_table_that_is_not_a_polars_frame(
+    minimal_config, table: object, got: str
+) -> None:
+    message = f"peptide table must be a Polars DataFrame or LazyFrame, {got}"
+    with pytest.raises(ProteoForgeValidationError, match=message):
+        prepare(table, minimal_config)  # type: ignore[arg-type]
+
+
+def test_prepare_rejects_a_provenance_that_is_not_a_polars_frame(
+    minimal_peptides_frame, minimal_config
+) -> None:
+    message = "provenance table must be a Polars DataFrame, got str"
+    with pytest.raises(ProteoForgeValidationError, match=message):
+        prepare(
+            minimal_peptides_frame,
+            minimal_config,
+            provenance="provenance.csv",  # type: ignore[arg-type]
+        )
+
+
 def test_prepare_rejects_empty_table(minimal_peptides_frame, minimal_config) -> None:
     with pytest.raises(ProteoForgeValidationError, match="Peptide table is empty"):
         prepare(minimal_peptides_frame.head(0), minimal_config)
@@ -443,6 +526,146 @@ def test_prepare_with_provenance_columns(
     assert dataset.is_complete_missing is not None
     assert dataset.weight is not None
     assert dataset.is_real.shape == (dataset.peptides.height,)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [None, float("nan"), float("inf"), -1.0],
+    ids=["null", "nan", "infinite", "negative"],
+)
+def test_prepare_wls_rejects_a_weight_it_cannot_use(
+    minimal_peptides_frame, minimal_config, bad: float | None
+) -> None:
+    # One such weight left every peptide of its protein without a p-value.
+    first = pl.int_range(pl.len()) == 0
+    frame = minimal_peptides_frame.with_columns(
+        weight=pl.when(first).then(pl.lit(bad, dtype=pl.Float64)).otherwise(1.0)
+    )
+
+    with pytest.raises(
+        ProteoForgeValidationError,
+        match=r"Column 'weight' has 1 value\(s\) that are missing, not finite, "
+        "or negative",
+    ):
+        prepare(frame, minimal_config.replace(model="wls"))
+
+
+def test_prepare_wls_accepts_a_weight_of_zero(
+    minimal_peptides_frame, minimal_config
+) -> None:
+    first = pl.int_range(pl.len()) == 0
+    frame = minimal_peptides_frame.with_columns(
+        weight=pl.when(first).then(0.0).otherwise(1.0)
+    )
+
+    dataset = prepare(frame, minimal_config.replace(model="wls"))
+
+    assert dataset.weight is not None
+    assert (dataset.weight == 0.0).sum() == 1
+
+
+@pytest.mark.parametrize("mask", ["is_real", "is_complete_missing"])
+def test_prepare_wls_rejects_a_mask_without_a_value(
+    minimal_peptides_frame, minimal_config, mask: str
+) -> None:
+    first = pl.int_range(pl.len()) == 0
+    masks = {"is_real": pl.lit(True), "is_complete_missing": pl.lit(False)}
+    masks[mask] = pl.when(first).then(None).otherwise(masks[mask])
+    frame = minimal_peptides_frame.with_columns(**masks)
+
+    with pytest.raises(
+        ProteoForgeValidationError,
+        match=rf"Column '{mask}' has 1 row\(s\) without a value",
+    ):
+        prepare(frame, minimal_config.replace(model="wls"))
+
+
+def test_prepare_wls_does_not_read_the_masks_beside_a_weight(
+    minimal_peptides_frame, minimal_config
+) -> None:
+    frame = minimal_peptides_frame.with_columns(
+        is_real=pl.lit(None, dtype=pl.Boolean),
+        is_complete_missing=pl.lit(None, dtype=pl.Boolean),
+        weight=pl.lit(1.0),
+    )
+
+    dataset = prepare(frame, minimal_config.replace(model="wls"))
+
+    assert dataset.weight is not None
+
+
+def test_prepare_rlm_does_not_check_provenance_values(
+    minimal_peptides_frame, minimal_config
+) -> None:
+    # The robust model reads none of them.
+    frame = minimal_peptides_frame.with_columns(
+        is_real=pl.lit(None, dtype=pl.Boolean),
+        is_complete_missing=pl.lit(None, dtype=pl.Boolean),
+        weight=pl.lit(-1.0),
+    )
+
+    dataset = prepare(frame, minimal_config)
+
+    assert dataset.weight is None
+
+
+def test_prepare_names_a_mask_that_is_not_true_or_false(
+    minimal_peptides_frame, minimal_config
+) -> None:
+    frame = minimal_peptides_frame.with_columns(
+        is_real=pl.lit("yes"), is_complete_missing=pl.lit("no")
+    )
+
+    with pytest.raises(
+        ProteoForgeValidationError, match="Column 'is_real' must hold true or false"
+    ):
+        prepare(frame, minimal_config.replace(model="wls"))
+
+
+@pytest.mark.parametrize("suffix", [".csv", ".parquet"])
+def test_prepare_reads_masks_written_as_numbers_or_text_from_a_file(
+    tmp_path, minimal_peptides_frame, minimal_config, suffix: str
+) -> None:
+    from proteoforge import prepare_from_parquet
+
+    imputed = pl.col("peptide_id") == "PEP1"
+    frame = minimal_peptides_frame.with_columns(
+        is_real=pl.when(imputed).then(0).otherwise(1),
+        is_complete_missing=pl.when(imputed)
+        .then(pl.lit("TRUE"))
+        .otherwise(pl.lit("false")),
+    )
+    path = tmp_path / f"peptides{suffix}"
+    if suffix == ".csv":
+        frame.write_csv(path)
+    else:
+        frame.write_parquet(path)
+
+    dataset = prepare_from_parquet(path, minimal_config.replace(model="wls"))
+
+    assert dataset.is_real is not None
+    assert dataset.is_complete_missing is not None
+    is_imputed = (dataset.peptides.get_column("peptide_id") == "PEP1").to_numpy()
+    assert (dataset.is_real == ~is_imputed).all()
+    assert (dataset.is_complete_missing == is_imputed).all()
+
+
+def test_prepare_rejects_a_provenance_that_is_lazy(
+    minimal_peptides_frame, minimal_config
+) -> None:
+    provenance = minimal_peptides_frame.select(
+        "protein_id", "peptide_id", "sample_id", weight=pl.lit(1.0)
+    ).lazy()
+
+    with pytest.raises(
+        ProteoForgeValidationError,
+        match=r"provenance table must be a Polars DataFrame, got .*LazyFrame",
+    ):
+        prepare(
+            minimal_peptides_frame,
+            minimal_config.replace(model="wls"),
+            provenance=provenance,  # type: ignore[arg-type]
+        )
 
 
 def test_prepare_skips_provenance_for_rlm(

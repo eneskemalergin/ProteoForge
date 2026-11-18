@@ -13,10 +13,7 @@ import polars as pl
 import pytest
 
 from proteoforge import Config, prepare
-from proteoforge._discordance import (
-    _spawn_main_usable,
-    run_discordance,
-)
+from proteoforge._discordance import _main_module_hidden, run_discordance
 from proteoforge._exceptions import (
     ProteoForgeParallelFallbackWarning,
     ProteoForgeValidationError,
@@ -126,6 +123,49 @@ def test_wls_discordance_end_to_end() -> None:
     assert result.metadata["model"] == "wls"
     assert result.table.height == 8
     assert "ok" in result.metadata["skip_reason_counts"]
+
+
+def test_wls_with_a_biological_weight_of_one_fits_as_if_all_values_were_measured() -> (
+    None
+):
+    # 1.0 is the top of the range Config accepts. One peptide is imputed for
+    # the whole treated condition, so every weight is 1 and the fit is the
+    # fit of the same table with every value measured.
+    rng = np.random.default_rng(5)
+    rows: list[dict[str, object]] = []
+    for protein in ("P1", "P2"):
+        for pep in ("PEP0", "PEP1", "PEP2", "PEP3"):
+            for sample, condition in SAMPLES.items():
+                dense = protein == "P1" and pep == "PEP0" and condition == "treated"
+                rows.append(
+                    {
+                        "protein_id": protein,
+                        "peptide_id": pep,
+                        "sample_id": sample,
+                        "intensity": 10.0 + rng.normal(scale=0.1) - 2.0 * dense,
+                        "is_real": not dense,
+                        "is_complete_missing": dense,
+                    }
+                )
+    frame = pl.DataFrame(rows)
+    config = Config(
+        control_condition="control",
+        conditions=CONDITIONS,
+        model="wls",
+        input_is_log2=True,
+        wls_biological_weight=1.0,
+    )
+
+    weighted = run_discordance(prepare(frame, config))
+    measured = run_discordance(
+        prepare(
+            frame.with_columns(is_real=pl.lit(True), is_complete_missing=pl.lit(False)),
+            config,
+        )
+    )
+
+    assert weighted.table.equals(measured.table)
+    assert weighted.table.get_column(RAW_P_VALUE).is_finite().all()
 
 
 def test_discordance_surfaces_non_ok_fit_status(
@@ -372,15 +412,36 @@ def test_pool_workers_start_with_one_native_thread() -> None:
     assert all(threads == 1 for threads in blas_threads)
 
 
-def test_spawn_main_usable_rejects_stdin(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_main_module_hidden_shows_neither_spec_nor_file_and_restores_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     fake = types.ModuleType("__main__")
-    fake.__file__ = "<stdin>"
+    fake.__file__ = "analysis.py"
+    spec = fake.__spec__ = object()
     monkeypatch.setitem(sys.modules, "__main__", fake)
 
-    assert _spawn_main_usable() is False
+    with _main_module_hidden():
+        inside = (fake.__spec__, fake.__file__)
+
+    assert inside == (None, None)
+    assert fake.__spec__ is spec
+    assert fake.__file__ == "analysis.py"
 
 
-def test_spawn_main_usable_accepts_main_without_file(
+def test_main_module_hidden_restores_the_module_after_an_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = types.ModuleType("__main__")
+    fake.__file__ = "analysis.py"
+    monkeypatch.setitem(sys.modules, "__main__", fake)
+
+    with pytest.raises(RuntimeError, match="pool"), _main_module_hidden():
+        raise RuntimeError("pool")
+
+    assert fake.__file__ == "analysis.py"
+
+
+def test_main_module_hidden_adds_no_file_to_a_main_module_without_one(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # A notebook cell and ``python -c`` run in a main module without a file.
@@ -388,7 +449,10 @@ def test_spawn_main_usable_accepts_main_without_file(
     assert not hasattr(fake, "__file__")
     monkeypatch.setitem(sys.modules, "__main__", fake)
 
-    assert _spawn_main_usable() is True
+    with _main_module_hidden():
+        pass
+
+    assert not hasattr(fake, "__file__")
 
 
 def _two_shape_frame() -> pl.DataFrame:
@@ -434,14 +498,21 @@ report = {{
 print(json.dumps(report))
 """
 
+# The same program with its statements in a function that runs only when the
+# file is the main module.
+_FIT_UNDER_A_MAIN_GUARD = (
+    "def main():\n"
+    + "".join(f"    {line}\n" for line in _FIT_WITH_TWO_WORKERS.strip().splitlines())
+    + '\nif __name__ == "__main__":\n    main()\n'
+)
+
 
 @pytest.mark.parametrize(
-    ("read_from_stdin", "workers"),
-    [(False, 2), (True, 1)],
-    ids=["main-without-file", "main-from-stdin"],
+    "start",
+    ["command-string", "standard-input", "script", "script-with-main-guard"],
 )
-def test_run_discordance_uses_pool_unless_main_comes_from_stdin(
-    tmp_path: Path, *, read_from_stdin: bool, workers: int
+def test_run_discordance_fits_in_a_pool_however_the_program_is_started(
+    tmp_path: Path, start: str
 ) -> None:
     frame = _two_shape_frame()
     config = Config(control_condition="control", conditions=CONDITIONS)
@@ -451,67 +522,70 @@ def test_run_discordance_uses_pool_unless_main_comes_from_stdin(
     config_path.write_text(config.to_yaml(), encoding="utf-8")
     serial = run_discordance(prepare(frame, config), n_jobs=1)
 
-    # ``python -c`` gives a main module without a file, like a notebook cell;
-    # ``python -`` reads the main module from standard input.
-    launch = ["-"] if read_from_stdin else ["-c", _FIT_WITH_TWO_WORKERS]
+    # A worker that ran the program again would fit inside its own start-up,
+    # which Python refuses; the script without a main guard is that program.
+    script = tmp_path / "fit.py"
+    source = _FIT_UNDER_A_MAIN_GUARD if "guard" in start else _FIT_WITH_TWO_WORKERS
+    script.write_text(source, encoding="utf-8")
+    launch = {
+        "command-string": ["-c", _FIT_WITH_TWO_WORKERS],
+        "standard-input": ["-"],
+        "script": [str(script)],
+        "script-with-main-guard": [str(script)],
+    }[start]
     child = subprocess.run(
         [sys.executable, *launch, str(peptides_path), str(config_path)],
-        input=_FIT_WITH_TWO_WORKERS if read_from_stdin else None,
+        input=_FIT_WITH_TWO_WORKERS if start == "standard-input" else None,
         capture_output=True,
         text=True,
         check=True,
         timeout=300,
     )
-    report = json.loads(child.stdout.splitlines()[-1])
 
-    assert report["workers"] == workers
-    assert report["fallback"] is read_from_stdin
-    assert report["warnings"] == (
-        ["ProteoForgeParallelFallbackWarning"] if read_from_stdin else []
-    )
+    # One line: the program ran once, in the parent only.
+    (line,) = child.stdout.splitlines()
+    report = json.loads(line)
+    assert report["workers"] == 2
+    assert report["fallback"] is False
+    assert report["warnings"] == []
     assert report["raw_p_value"] == serial.table.get_column(RAW_P_VALUE).to_list()
+    assert "Traceback" not in child.stderr
 
 
-def test_parallel_falls_back_when_spawn_unusable(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    ("refused", "reason"),
+    [("pool", "the pool could not be created"), ("worker", "a worker could not be")],
+)
+def test_run_discordance_fits_without_workers_when_the_system_refuses_them(
+    monkeypatch: pytest.MonkeyPatch, refused: str, reason: str
 ) -> None:
-    """A main module that workers cannot re-run must not raise BrokenProcessPool."""
+    """A limit on processes refuses the pool or a worker with an OSError."""
     import proteoforge._discordance as disc
 
-    serial_calls: list[int] = []
+    class _Refused(disc.ProcessPoolExecutor):
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            if refused == "pool":
+                raise BlockingIOError(11, "Resource temporarily unavailable")
+            super().__init__(*args, **kwargs)
 
-    def _fake_serial(
-        model: object,
-        blocks: list[object],
-        offsets: list[int],
-        group_items: list[tuple[object, list[int]]],
-        *,
-        show_progress: bool = False,
-    ) -> tuple[np.ndarray, np.ndarray]:
-        del model, blocks, offsets, group_items, show_progress
-        serial_calls.append(1)
-        return np.array([0.5, 0.6]), np.array(["ok", "ok"], dtype=object)
+        def submit(self, *args: object, **kwargs: object) -> object:
+            raise BlockingIOError(11, "Resource temporarily unavailable")
 
-    monkeypatch.setattr(disc, "_spawn_main_usable", lambda: False)
-    monkeypatch.setattr(disc, "_resolve_n_jobs", lambda n: 4)
-    monkeypatch.setattr(
-        disc,
-        "_shape_group_items",
-        lambda blocks: ([0], [((6, 4, 1, False), [0]), ((8, 4, 1, False), [0])]),
+    config = Config(control_condition="control", conditions=CONDITIONS)
+    dataset = prepare(_two_shape_frame(), config)
+    serial = run_discordance(dataset, n_jobs=1)
+    monkeypatch.setattr(disc, "ProcessPoolExecutor", _Refused)
+
+    with pytest.warns(ProteoForgeParallelFallbackWarning, match=reason) as caught:
+        result = run_discordance(dataset, n_jobs=2)
+
+    assert len(caught) == 1
+    assert result.table.equals(serial.table)
+    assert result.metadata["parallel_fallback"] is True
+    assert result.metadata["n_jobs_effective"] == 1
+    assert "Resource temporarily unavailable" in str(
+        result.metadata["parallel_fallback_reason"]
     )
-    monkeypatch.setattr(disc, "_fit_shape_serial", _fake_serial)
-
-    class _Model:
-        name = "rlm"
-
-    with pytest.warns(ProteoForgeParallelFallbackWarning, match="main module"):
-        out, _, meta = disc._fit_shape_streaming(_Model(), [object()], n_jobs=4)
-    assert serial_calls == [1]
-    np.testing.assert_allclose(out, [0.5, 0.6])
-    assert meta["parallel_fallback"] is True
-    assert meta["n_jobs_effective"] == 1
-    assert meta["n_jobs_requested"] == 4
-    assert "main module" in str(meta["parallel_fallback_reason"])
 
 
 def test_parallel_falls_back_on_broken_pool(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -540,7 +614,6 @@ def test_parallel_falls_back_on_broken_pool(monkeypatch: pytest.MonkeyPatch) -> 
         del args, kwargs
         raise BrokenProcessPool("synthetic pool failure", None)
 
-    monkeypatch.setattr(disc, "_spawn_main_usable", lambda: True)
     monkeypatch.setattr(disc, "_resolve_n_jobs", lambda n: 2)
     monkeypatch.setattr(
         disc,
@@ -556,8 +629,12 @@ def test_parallel_falls_back_on_broken_pool(monkeypatch: pytest.MonkeyPatch) -> 
     class _Block:
         n_peptides = 1
 
-    with pytest.warns(ProteoForgeParallelFallbackWarning, match="worker pool failed"):
+    with pytest.warns(
+        ProteoForgeParallelFallbackWarning, match="worker pool failed"
+    ) as caught:
         out, _, meta = disc._fit_shape_streaming(_Model(), [_Block()], n_jobs=2)
+    # The warning names the calling code, not a line of the package.
+    assert [warning.filename for warning in caught] == [__file__]
     assert serial_calls == [1]
     np.testing.assert_allclose(out, [0.1])
     assert meta["parallel_fallback"] is True
