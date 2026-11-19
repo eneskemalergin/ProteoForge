@@ -1,0 +1,1 @@
+*[Home](Home) | [GitHub](https://github.com/eneskemalergin/ProteoForge) | [Issues](https://github.com/eneskemalergin/ProteoForge/issues) | [Changelog](https://github.com/eneskemalergin/ProteoForge/blob/main/CHANGELOG.md) | MIT*

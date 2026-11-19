@@ -13,6 +13,9 @@ All notable changes to ProteoForge are documented here. The format follows [Keep
   - `result.peptides` and `result.proteins` are the two tables of the results folder.
   - `result.save(out_dir)` writes the folder that `save_results()` writes.
   - `proteoforge run` calls `discover()`, so the command line and Python share one path.
+- **User guide** ([wiki](https://github.com/eneskemalergin/ProteoForge/wiki)): pages on installing, the input table, imputation and weights, the method, running, the results folder, figures, configuration, limits, and the differences from the article, with a reference of every public name.
+  - Its examples run on one table of 18 peptides that the Quick start builds, and each has been run against the package.
+  - The pages are written in the `wiki/` folder and published from `main`.
 - **Figures** (`proteoforge.plot`): two figures of one protein, drawn with matplotlib from the result of `discover()`. They need the new `plots` extra: `pip install "proteoforge[plots]"`, with matplotlib 3.8.4 or newer.
   - `plot.peptide_profiles(result, protein_id)`: one line per peptide through its median normalized intensity in each condition, colored by dPF. A filled marker is a discordant peptide.
   - `plot.peptide_clusters(result, protein_id)`: the distances between the peptide profiles as a square map, with the peptides ordered by cluster and a dPF marker beside each row.

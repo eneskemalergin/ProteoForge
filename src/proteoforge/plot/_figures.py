@@ -19,10 +19,11 @@ def peptide_profiles(result: DiscoveryResult, protein_id: str) -> Figure:
 
     One line per peptide through its median ``intensity_normalized`` in each
     condition, the profile that was clustered. Canonical peptides (``dPF_0``)
-    are gray lines, each dPF of several peptides has its own color, and
-    discordant peptides on their own (``dPF_-1``) are black with diamond
-    markers. A filled marker is a discordant peptide; an open one is a peptide
-    that joined a dPF without being discordant itself.
+    are gray lines, ``dPF_1`` to ``dPF_7`` each have a color of their own and
+    later dPFs share one, and discordant peptides on their own (``dPF_-1``)
+    are black with diamond markers. A filled marker is a discordant peptide;
+    an open one is a peptide that joined a dPF without being discordant
+    itself.
 
     Parameters
     ----------

@@ -65,7 +65,7 @@ proteoforge = "proteoforge.__main__:main"
 
 [project.urls]
 Homepage = "https://github.com/eneskemalergin/ProteoForge"
-Documentation = "https://github.com/eneskemalergin/ProteoForge#documentation"
+Documentation = "https://github.com/eneskemalergin/ProteoForge/wiki"
 Repository = "https://github.com/eneskemalergin/ProteoForge"
 Issues = "https://github.com/eneskemalergin/ProteoForge/issues"
 Changelog = "https://github.com/eneskemalergin/ProteoForge/blob/main/CHANGELOG.md"

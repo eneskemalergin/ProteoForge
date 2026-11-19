@@ -21,8 +21,8 @@
 <p align="center">
   <a href="https://doi.org/10.1021/acs.jproteome.5c01235"><img src="https://img.shields.io/badge/paper-J.%20Proteome%20Res.%202026-0066CC?style=flat-square" alt="Paper: J. Proteome Res. 2026"></a>
   <a href="https://github.com/LangeLab/ProteoForge_Analysis"><img src="https://img.shields.io/badge/analysis-ProteoForge__Analysis-0F766E?style=flat-square&logo=github" alt="Analysis repository"></a>
-  <a href="CITATION.cff"><img src="https://img.shields.io/badge/cite-CITATION.cff-0066CC?style=flat-square" alt="Citation"></a>
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/changelog-CHANGELOG-E05D44?style=flat-square" alt="Changelog"></a>
+  <a href="https://github.com/eneskemalergin/ProteoForge/blob/main/CITATION.cff"><img src="https://img.shields.io/badge/cite-CITATION.cff-0066CC?style=flat-square" alt="Citation"></a>
+  <a href="https://github.com/eneskemalergin/ProteoForge/blob/main/CHANGELOG.md"><img src="https://img.shields.io/badge/changelog-CHANGELOG-E05D44?style=flat-square" alt="Changelog"></a>
   <a href="https://github.com/eneskemalergin/ProteoForge/issues"><img src="https://img.shields.io/badge/issues-GitHub-8B5CF6?style=flat-square" alt="Issues"></a>
 </p>
 
@@ -73,13 +73,17 @@ Supporting functions:
 
 ProteoForge needs Python 3.12 or newer. Runtime dependencies: NumPy 2.2+, Polars 1.26+, Numba 0.61.2+, PyYAML, and tqdm. CI tests Python 3.12 on Linux (x64, arm64) and macOS (arm64), and Python 3.13 and 3.14 on Linux x64. Windows is not tested.
 
-PyPI releases start with v0.1.0. Until then, install from GitHub:
-
 ```bash
-pip install "git+https://github.com/eneskemalergin/ProteoForge.git"
+pip install proteoforge
 ```
 
-or work from a clone with [uv](https://docs.astral.sh/uv/):
+The [figures](#figures) need matplotlib 3.8.4 or newer, which the `plots` extra installs:
+
+```bash
+pip install "proteoforge[plots]"
+```
+
+To work on the package itself, clone it and build the environment with [uv](https://docs.astral.sh/uv/):
 
 ```bash
 git clone https://github.com/eneskemalergin/ProteoForge.git
@@ -87,22 +91,16 @@ cd ProteoForge
 uv sync
 ```
 
-The [figures](#figures) need matplotlib 3.8.4 or newer, which the `plots` extra installs:
-
-```bash
-pip install "proteoforge[plots] @ git+https://github.com/eneskemalergin/ProteoForge.git"
-```
-
 Clustering, the RLM scale estimate, and the Hommel and q-value corrections use Numba; the first call compiles the kernels and caches them for later runs.
 
 ## Quick start
 
-Run the four stages on a long-format peptide table. The experimental design and sample scope live in the config file.
+Run the four stages on a long-format peptide table. The experimental design and sample scope live in the config file. To try it on a table with a known answer, the [Quick start](https://github.com/eneskemalergin/ProteoForge/wiki/Quick-Start) of the user guide builds one of 18 peptides, `peptides.csv`, in a few lines; the commands below are its commands.
 
 From the command line:
 
 ```bash
-proteoforge run peptides.parquet --config config.yaml --out results/
+proteoforge run peptides.csv --config config.yaml --out results/
 ```
 
 The same run in Python:
@@ -111,7 +109,7 @@ The same run in Python:
 from proteoforge import Config, discover
 
 config = Config.from_yaml_path("config.yaml")
-result = discover("peptides.parquet", config)
+result = discover("peptides.csv", config)
 
 result.peptides  # one row per peptide: p-values, call, cluster, dPF ID
 result.proteins  # one row per protein: counts and the differential flag
@@ -129,7 +127,7 @@ from proteoforge import (
     save_results,
 )
 
-dataset = prepare_from_parquet("peptides.parquet", config)
+dataset = prepare_from_parquet("peptides.csv", config)
 discordance = run_discordance(dataset)
 clusters = run_cluster(dataset, discordance)
 mapping = assign_proteoforms(dataset, discordance, clusters)
@@ -150,8 +148,9 @@ Example `config.yaml`:
 ```yaml
 control_condition: control
 conditions:
-  control: [S1, S2]
-  treated: [S3, S4]
+  control: [ctrl_1, ctrl_2, ctrl_3]
+  treated: [treat_1, treat_2, treat_3]
+input_is_log2: true
 min_peptides: 4
 model: rlm
 fdr: 0.001
@@ -159,9 +158,11 @@ correction_within: bonferroni
 correction_global: fdr_bh
 ```
 
+The lines from `min_peptides` on are the defaults, written out.
+
 The peptide table is in long format, one row per peptide and sample, with columns for protein, peptide, sample, and intensity; `Config.column_map` maps your column names onto these. Intensities must be imputed: `prepare()` rejects a null, NaN, or infinite value, and a peptide that has no row for one of the configured samples. Each condition needs at least two samples.
 
-`prepare()` leaves out, with a warning, the samples that are not in the config and the proteins with fewer than `min_peptides` peptides (default 4). `dataset.dropped_proteins` lists those proteins with their peptide counts. Every other column of the table is carried: a column with one value per protein goes to `dataset.carried_protein_columns`, and a column with one value per peptide, such as a sequence or a start position, goes to `dataset.carried_peptide_columns`. A column that varies between the samples of a peptide is left out and named in a warning. `help(proteoforge.prepare)` lists every rule.
+`prepare()` leaves out, with a warning, the samples that are not in the config and the proteins with fewer than `min_peptides` peptides (default 4). `dataset.dropped_proteins` lists those proteins with their peptide counts. Every other column of the table is carried: a column with one value per protein goes to `dataset.carried_protein_columns`, and a column with one value per peptide, such as a sequence or a start position, goes to `dataset.carried_peptide_columns`. A column that varies between the samples of a peptide is left out and named in a warning. `help(proteoforge.prepare)` lists the rules for the table.
 
 For a table already in memory, pass a Polars `DataFrame` or `LazyFrame` to `discover()` or `prepare()`. For a file, pass its path to `discover()` or `prepare_from_parquet()`: the file is scanned lazily, only the columns the engine reads are loaded for the configured samples, and the extra columns are reduced to one row per peptide while they are read. To inspect the harmonized input without normalizing it, use `read_peptides(path, config)`.
 
@@ -172,21 +173,34 @@ For a table already in memory, pass a Polars `DataFrame` or `LazyFrame` to `disc
 ```python
 from proteoforge import plot
 
-profiles = plot.peptide_profiles(result, "P12345")
-profiles.savefig("P12345_profiles.png", dpi=200)
+profiles = plot.peptide_profiles(result, "PROT_A")
+profiles.savefig("PROT_A_profiles.png", dpi=200)
 
-clusters = plot.peptide_clusters(result, "P12345")
-clusters.savefig("P12345_clusters.pdf")
+clusters = plot.peptide_clusters(result, "PROT_A")
+clusters.savefig("PROT_A_clusters.pdf")
 ```
 
-- `peptide_profiles()`: one line per peptide through its median normalized intensity in each condition, the profile that was clustered. The canonical peptides are gray, each dPF of several peptides has its own color, and a discordant peptide on its own is black. A filled marker is a discordant peptide; an open one is a peptide that joined a dPF without being discordant itself.
+<p align="center">
+  <img src="https://raw.githubusercontent.com/eneskemalergin/ProteoForge/main/wiki/assets/plot-profiles-prot-a.png" alt="Profiles of the six peptides of one protein: four gray lines stay near zero, two blue lines rise together and are labelled dPF_1" width="640">
+</p>
+
+- `peptide_profiles()`: one line per peptide through its median normalized intensity in each condition, the profile that was clustered. The canonical peptides are gray, the first seven dPFs of several peptides each have a color of their own, and a discordant peptide on its own is black. A filled marker is a discordant peptide; an open one is a peptide that joined a dPF without being discordant itself.
 - `peptide_clusters()`: the Euclidean distances between those profiles as a square map, divided by the largest one. The peptides are ordered by cluster, a white gap separates two clusters, and the marker beside each row gives the peptide's dPF and call.
 
 Both return a matplotlib `Figure`. A notebook shows it when it is the last value of a cell; in a script, save it with `savefig()`. Without matplotlib, the two functions raise `ProteoForgeMissingExtraError`, which names the extra. Importing `proteoforge` does not import matplotlib.
 
 ## Documentation
 
-The user guide is being rewritten. Until it is published, the docstrings of the public functions (`help(proteoforge.run_discordance)`) and the [changelog](CHANGELOG.md) describe current behavior.
+The user guide is the [wiki](https://github.com/eneskemalergin/ProteoForge/wiki) of this repository:
+
+- [Quick start](https://github.com/eneskemalergin/ProteoForge/wiki/Quick-Start): one small table from start to finish.
+- [Input table](https://github.com/eneskemalergin/ProteoForge/wiki/Input-Table) and [Imputation and weights](https://github.com/eneskemalergin/ProteoForge/wiki/Imputation-and-Weights): what ProteoForge reads, and what it rejects.
+- [Discordance](https://github.com/eneskemalergin/ProteoForge/wiki/Discordance) and [Clusters and dPFs](https://github.com/eneskemalergin/ProteoForge/wiki/Clusters-and-dPFs): what the method computes.
+- [Running](https://github.com/eneskemalergin/ProteoForge/wiki/Running), [Results](https://github.com/eneskemalergin/ProteoForge/wiki/Results), [Figures](https://github.com/eneskemalergin/ProteoForge/wiki/Figures), and [Configuration](https://github.com/eneskemalergin/ProteoForge/wiki/Configuration): using it.
+- [Limits](https://github.com/eneskemalergin/ProteoForge/wiki/Limits) and [Differences from the article](https://github.com/eneskemalergin/ProteoForge/wiki/Differences-from-the-Article): what to know before relying on a result.
+- [API reference](https://github.com/eneskemalergin/ProteoForge/wiki/API-Reference): every public name.
+
+The pages are written in the `wiki/` folder of this repository. `help(proteoforge.discover)` prints the documentation of any public function, and the [changelog](https://github.com/eneskemalergin/ProteoForge/blob/main/CHANGELOG.md) lists what changed in each version.
 
 ## Development
 
@@ -212,7 +226,7 @@ Releases start at v0.1.0: pushing a `vX.Y.Z` tag builds the package and publishe
 
 If you use ProteoForge, please cite:
 
-> Ergin, E. K.; Conrrero, A.; Ferguson, K. M.; Lange, P. F. ProteoForge: An Imputation-Aware Framework for Differential Proteoform Discovery in Bottom-Up Proteomics. *J. Proteome Res.* **2026**, *25* (7), 3384–3398. <https://doi.org/10.1021/acs.jproteome.5c01235>
+> Ergin, E. K.; Conrrero, A.; Ferguson, K. M.; Lange, P. F. ProteoForge: An Imputation-Aware Framework for Differential Proteoform Discovery in Bottom-Up Proteomics. *J. Proteome Res.* **2026**, *25* (7), 3384-3398. <https://doi.org/10.1021/acs.jproteome.5c01235>
 
 ```bibtex
 @article{Ergin2026ProteoForge,
@@ -240,7 +254,7 @@ The analyses in the article were produced with the code in [LangeLab/ProteoForge
 
 ## License
 
-MIT License. See [LICENSE](LICENSE) for details.
+MIT License. See [LICENSE](https://github.com/eneskemalergin/ProteoForge/blob/main/LICENSE) for details.
 
 <p align="center">
     <em>Frost thins the thick stem,</em><br />
