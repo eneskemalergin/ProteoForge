@@ -35,7 +35,7 @@ ProteoForge finds differential proteoforms in bottom-up proteomics data. Protein
 - `dPF_1`, `dPF_2`, ...: a multi-peptide cluster that contains at least one discordant peptide.
 - `dPF_-1`: a single discordant peptide in a cluster of its own, often a PTM or a variant.
 
-**Imputation-aware.** ProteoForge does not impute. It takes an already-imputed peptide matrix and accounts for imputation in the test itself. The default robust linear model (RLM, Huber) down-weights outlying values without extra input. The weighted model (WLS) uses imputation provenance for each value: measured values get weight 1, values imputed for a whole condition get a configurable weight (default 0.5), and sparsely imputed values get a weight near zero.
+**Imputation-aware.** ProteoForge does not impute. It takes an already-imputed peptide matrix and offers two ways to keep imputed values from steering the test. The default robust linear model (RLM, Huber) is not told which values were imputed: it gives less weight to any value far from the fit, imputed or measured. The weighted model (WLS) uses imputation provenance for each value: measured values get weight 1, values imputed for a whole condition get a configurable weight (default 0.5), and sparsely imputed values get a weight near zero. A `weight` column of your own can take the place of the provenance, and WLS refuses to run with neither.
 
 ProteoForge does not search, identify, or quantify peptides; it starts from a peptide-level quantitative table.
 

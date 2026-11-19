@@ -55,7 +55,7 @@ The article states this limit for its robust model: when half or more of the pep
 
 `fdr` is the threshold that the adjusted p-values are compared with. ProteoForge does not check, on your table, that the share of false calls stays below it. The article reports null simulations for the method, in which 4.7 to 4.9 percent of the raw p-values fall below 0.05 and the false positive rate after the two corrections is 0.0000 (Supplementary Notes 2 and 3). A table of your own can differ from those in its imputation, its number of replicates, the sizes of its proteins, and its noise.
 
-A null split measures it on your data. Take one condition with at least four replicates, declare two of them one condition and the rest another, and run. Nothing differs between the two halves, so every call is a false one.
+A null split measures it on your data. Take one condition with at least four replicates, declare two of them one condition and the rest another, and run. If the replicates were run alike, nothing differs between the two halves, so every call is a false one.
 
 Here the split is run on a table in which nothing can be found: 60 proteins of six peptides, each peptide at its own level, in four replicates of one condition with independent noise. Save this as `null.py`:
 
@@ -124,11 +124,13 @@ One table says little, so the same script was run with the seeds 0 to 59, and ag
 
 - A calibrated test puts 5%, 1%, and 0.1% of its p-values below the three levels.
 - Under `rlm`, the default, more p-values are small than that. The excess grows toward the small levels, and toward small proteins with few replicates: with four peptides per protein and two replicates per half, 0.91% of the p-values are below 0.001, nine times the nominal share, and 15 peptides are called in the sixty tables.
-- The robust test compares its statistic with a chi-square distribution. That reference treats the estimated noise as known, which is close to true only for a fit with many rows. A protein brings its peptides times the samples as rows, and the shares come closer to nominal as that number grows.
+- The robust test compares its statistic with a chi-square distribution. That reference treats the estimated noise as known, which is close to true only for a fit with many rows. A protein brings its peptides times the samples as rows, and on independent noise the shares come closer to nominal as that number grows.
 - Under `wls` the shares are closer to nominal at every size, about twice the nominal one at the most, and no peptide is called in these tables. It is also the model that does not call peptides that change together ([Discordance](Discordance#rlm-or-wls)).
 - The false calls are few among the 21,600 tests of a row, because the two correction steps are strict; each of the sixty tables is corrected on its own. Under `rlm` they are not zero for the smaller proteins.
 
-These tables are independent noise. Measured data can have imputed values and peptides that vary together, which these tables do not. Run the split on a condition of your own, with your imputation and your model, and read both numbers: the share of small raw p-values, and the calls. The number of calls in the split is the number to hold against the calls of the real comparison.
+These tables are independent noise, the one kind of data the model describes exactly. Measured data have what the model leaves out: peptides with noise of their own, imputed values, subjects that differ, and peptides that vary together. On measured data the false calls can be far more than this table shows, and they need not fall as samples are added.
+
+Run the split on a condition of your own, with your imputation and your model, and read both numbers: the share of small raw p-values, and the calls. The number of calls in the split is the number to hold against the calls of the real comparison, and a split with as many samples per half as the real comparison is the one to trust.
 
 ## Imputation
 
