@@ -8,6 +8,7 @@ import numpy as np
 import polars as pl
 
 from proteoforge._exceptions import (
+    ProteoForgeInputWarning,
     ProteoForgeScopeWarning,
     ProteoForgeValidationError,
     warn_at_caller,
@@ -94,6 +95,8 @@ def validate_and_prepare(
     -----
     ProteoForgeScopeWarning
         When samples, proteins, or extra columns are left out.
+    ProteoForgeInputWarning
+        When the intensities that are used contradict ``config.input_is_log2``.
     """
     require_polars_table(
         peptides,
@@ -156,6 +159,7 @@ def validate_and_prepare(
     if left_out:
         _warn_scope(_left_out_message(left_out))
 
+    _warn_on_intensity_scale(frame, input_is_log2=config.input_is_log2)
     sample_ids = _ordered_samples(design, config.condition_levels)
     if config.centering == "grand_mean":
         frame = normalize_grand_mean_long(
@@ -201,6 +205,45 @@ def validate_and_prepare(
 
 def _warn_scope(message: str) -> None:
     warn_at_caller(message, ProteoForgeScopeWarning)
+
+
+# Mass spectrometry intensities in log2 lie far below this bound; raw ones,
+# above it in practice. Raw values that all fall in [1, 50] are as unlikely.
+_LOG2_HIGHEST = 50.0
+_LOG2_LOWEST = 1.0
+# No log2 intensity comes near this value.
+_RAW_LOWEST_MAXIMUM = 100.0
+
+
+def _warn_on_intensity_scale(frame: pl.DataFrame, *, input_is_log2: bool) -> None:
+    """
+    Warn when the intensities that are used contradict ``input_is_log2``.
+
+    A table of log2 values read as raw is log-transformed a second time, and a
+    raw table read as log2 is not transformed at all. Both run without an
+    error and give other results, so the scale of the values is checked.
+    """
+    lowest, highest = frame.select(
+        pl.col(INTENSITY).min().alias("lowest"),
+        pl.col(INTENSITY).max().alias("highest"),
+    ).row(0)
+    if lowest is None or highest is None:
+        return
+    if not input_is_log2 and lowest >= _LOG2_LOWEST and highest <= _LOG2_HIGHEST:
+        message = (
+            f"Every intensity lies between {lowest:g} and {highest:g}, the range "
+            "of log2 values, but input_is_log2 is false, so they are "
+            "log-transformed again. Set input_is_log2 to true if they are "
+            "already log2."
+        )
+        warn_at_caller(message, ProteoForgeInputWarning)
+    elif input_is_log2 and highest > _RAW_LOWEST_MAXIMUM:
+        message = (
+            f"The largest intensity is {highest:g}, far above any log2 value, "
+            "but input_is_log2 is true, so the values are used as they are. "
+            "Set input_is_log2 to false if they are raw intensities."
+        )
+        warn_at_caller(message, ProteoForgeInputWarning)
 
 
 def _preview(values: list[str]) -> str:

@@ -173,6 +173,8 @@ def discover(
     -----
     ProteoForgeScopeWarning
         For samples, proteins, and extra columns that are left out.
+    ProteoForgeInputWarning
+        When the intensities contradict ``config.input_is_log2``.
     ProteoForgeParallelFallbackWarning
         When fitting falls back to one process.
     """

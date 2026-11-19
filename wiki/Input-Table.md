@@ -109,6 +109,32 @@ In Python, `discover()` and `prepare()` also take a table that is already in mem
 
 A file that does not exist, has another extension, or cannot be read stops the run with `Peptide file not found`, `Unsupported peptide file extension`, or `Cannot read peptide file`. A file of zero bytes is one that cannot be read. In Python these arrive in a `ProteoForgeIOError`.
 
+## Raw or log2
+
+`input_is_log2` in the config says which scale the intensities are on, and nothing in a table of numbers says it for certain. Each mistake runs without an error: log2 values read as raw are log-transformed a second time, and raw values read as log2 are used as they are. Both change every p-value, so the values that are used are checked against the setting, and a table that contradicts it gets a warning.
+
+The Quick start's values are log2. Run them with a config that leaves the setting out:
+
+<!-- file: raw.yaml -->
+```yaml
+control_condition: control
+conditions:
+  control: [ctrl_1, ctrl_2, ctrl_3]
+  treated: [treat_1, treat_2, treat_3]
+```
+
+```console
+$ proteoforge run peptides.csv --config raw.yaml --out raw
+proteoforge: warning: Dropped 1 protein(s) with fewer than 4 peptides; 3 protein(s) remain. Examples: ['PROT_D']. PreparedDataset.dropped_proteins lists all of them.
+proteoforge: warning: Every intensity lies between 21.61 and 26.48, the range of log2 values, but input_is_log2 is false, so they are log-transformed again. Set input_is_log2 to true if they are already log2.
+Wrote raw: 3 proteins, 15 peptides, 3 discordant peptides.
+```
+
+- **Read as raw, though log2:** every value lies between 1 and 50.
+- **Read as log2, though raw:** a value is above 100, where no log2 intensity lies.
+
+In Python the warning is a `ProteoForgeInputWarning`. The run goes on either way, so read the warning and set `input_is_log2` before you use the result.
+
 ## What is rejected
 
 A table that breaks a rule stops the run before anything is computed. The command prints one `proteoforge: error:` line and exits with status 1; in Python the same text arrives in a `ProteoForgeValidationError`.

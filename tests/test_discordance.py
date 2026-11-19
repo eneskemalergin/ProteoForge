@@ -456,7 +456,10 @@ def test_main_module_hidden_adds_no_file_to_a_main_module_without_one(
 
 
 def _two_shape_frame() -> pl.DataFrame:
-    """Two proteins of 4 and 5 peptides: two design shapes, so a pool is used."""
+    """Two proteins of 4 and 5 peptides: two design shapes, so a pool is used.
+
+    The values are log2 intensities.
+    """
     # Noise keeps the residual scale of every fit above zero.
     rng = np.random.default_rng(7)
     rows: list[dict[str, object]] = []
@@ -515,7 +518,9 @@ def test_run_discordance_fits_in_a_pool_however_the_program_is_started(
     tmp_path: Path, start: str
 ) -> None:
     frame = _two_shape_frame()
-    config = Config(control_condition="control", conditions=CONDITIONS)
+    config = Config(
+        control_condition="control", conditions=CONDITIONS, input_is_log2=True
+    )
     peptides_path = tmp_path / "peptides.parquet"
     frame.write_parquet(peptides_path)
     config_path = tmp_path / "config.yaml"
@@ -571,7 +576,9 @@ def test_run_discordance_fits_without_workers_when_the_system_refuses_them(
         def submit(self, *args: object, **kwargs: object) -> object:
             raise BlockingIOError(11, "Resource temporarily unavailable")
 
-    config = Config(control_condition="control", conditions=CONDITIONS)
+    config = Config(
+        control_condition="control", conditions=CONDITIONS, input_is_log2=True
+    )
     dataset = prepare(_two_shape_frame(), config)
     serial = run_discordance(dataset, n_jobs=1)
     monkeypatch.setattr(disc, "ProcessPoolExecutor", _Refused)

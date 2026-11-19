@@ -62,6 +62,10 @@ def prepare(
     ProteoForgeScopeWarning
         Once for each kind of input that is left out: samples, proteins, and
         extra columns.
+    ProteoForgeInputWarning
+        When the intensities that are used contradict
+        ``config.input_is_log2``: all between 1 and 50 while it is false, or
+        one above 100 while it is true.
 
     Notes
     -----
@@ -174,7 +178,7 @@ def prepare_from_parquet(
 
     Warns
     -----
-    ProteoForgeScopeWarning
+    ProteoForgeScopeWarning, ProteoForgeInputWarning
         As for :func:`prepare`.
     """
     file_path = Path(path)

@@ -27,7 +27,7 @@ Both are required, and nothing else is.
 | `min_peptides`  | `4`      |
 | `column_map`    | identity |
 
-- **`input_is_log2`**: `true` when the intensities are already log2 values. When `false` they are log-transformed first and must be above zero.
+- **`input_is_log2`**: `true` when the intensities are already log2 values. When `false` they are log-transformed first and must be above zero. Values that look like the other scale get a warning ([Input table](Input-Table#raw-or-log2)).
 - **`min_peptides`**: an integer from 2. A protein with fewer peptides is left out of the run, with a warning.
 - **`column_map`** gives the names of ProteoForge's columns in your file, for any of `protein_id`, `peptide_id`, `sample_id`, `intensity`, `is_real`, `is_complete_missing`, and `weight` ([Input table](Input-Table#other-column-names)). It also accepts `condition`, a column that is never read.
 

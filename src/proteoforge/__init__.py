@@ -9,6 +9,7 @@ from proteoforge._config import Config
 from proteoforge._discover import DiscoveryResult, discover
 from proteoforge._exceptions import (
     ProteoForgeError,
+    ProteoForgeInputWarning,
     ProteoForgeIOError,
     ProteoForgeMissingExtraError,
     ProteoForgeParallelFallbackWarning,
@@ -46,6 +47,7 @@ __all__ = [
     "PreparedDataset",
     "ProteoForgeError",
     "ProteoForgeIOError",
+    "ProteoForgeInputWarning",
     "ProteoForgeMissingExtraError",
     "ProteoForgeParallelFallbackWarning",
     "ProteoForgeScopeWarning",

@@ -34,6 +34,10 @@ class ProteoForgeScopeWarning(UserWarning):
     """Samples, proteins, or input columns were left out of a run."""
 
 
+class ProteoForgeInputWarning(UserWarning):
+    """The input table looks inconsistent with the configuration."""
+
+
 def warn_at_caller(message: str, category: type[Warning]) -> None:
     """
     Issue a warning that names the line of the calling code.

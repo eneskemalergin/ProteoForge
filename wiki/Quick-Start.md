@@ -76,7 +76,7 @@ conditions:
 input_is_log2: true
 ```
 
-`input_is_log2` says the values are already on the log2 scale. Without it they are taken as raw intensities and log-transformed first. Every other setting keeps its default; [Configuration](Configuration) lists them.
+`input_is_log2` says the values are already on the log2 scale. Without it they would be taken as raw intensities and log-transformed a second time, with a warning that they look like log2. Every other setting keeps its default; [Configuration](Configuration) lists them.
 
 ## 4. Run it
 

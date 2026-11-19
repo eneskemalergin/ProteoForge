@@ -59,11 +59,12 @@ Both need the `plots` extra ([Installation](Installation#figures)).
 
 ## Errors and warnings
 
-- **`ProteoForgeError`** is the base class of the three errors below. The two warnings are subclasses of `UserWarning`.
+- **`ProteoForgeError`** is the base class of the three errors below. The three warnings are subclasses of `UserWarning`.
 - **`ProteoForgeValidationError`**: the table or the config breaks a rule. [Input table](Input-Table#what-is-rejected)
 - **`ProteoForgeIOError`**: a file or folder cannot be read or written.
 - **`ProteoForgeMissingExtraError`**: a figure was asked for and matplotlib is not installed. It is also an `ImportError`.
 - **`ProteoForgeScopeWarning`**: samples, proteins, or columns were left out. [Input table](Input-Table#what-is-left-out-with-a-warning)
+- **`ProteoForgeInputWarning`**: the intensities look like another scale than `input_is_log2` says. [Input table](Input-Table#raw-or-log2)
 - **`ProteoForgeParallelFallbackWarning`**: the fit ran without worker processes. [Running](Running#workers)
 
 ## Bundles and the version

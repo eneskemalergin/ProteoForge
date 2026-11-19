@@ -10,7 +10,12 @@ import numpy as np
 import polars as pl
 import pytest
 
-from proteoforge import Config, ProteoForgeScopeWarning, prepare
+from proteoforge import (
+    Config,
+    ProteoForgeInputWarning,
+    ProteoForgeScopeWarning,
+    prepare,
+)
 from proteoforge._exceptions import ProteoForgeValidationError
 
 
@@ -299,6 +304,84 @@ def test_prepare_rejects_a_provenance_that_is_not_a_polars_frame(
         )
 
 
+def _input_warnings(caught: list[warnings.WarningMessage]) -> list[str]:
+    return [
+        str(entry.message)
+        for entry in caught
+        if issubclass(entry.category, ProteoForgeInputWarning)
+    ]
+
+
+def test_prepare_warns_when_log2_values_are_read_as_raw(
+    minimal_peptides_frame, minimal_config
+) -> None:
+    # Without input_is_log2 the values are log-transformed a second time.
+    log2 = minimal_peptides_frame.with_columns(pl.col("intensity").log(base=2))
+
+    with pytest.warns(
+        ProteoForgeInputWarning,
+        match=r"Every intensity lies between 9\.\d+ and 10\.\d+, the range of log2 "
+        r"values, but input_is_log2 is false",
+    ) as caught:
+        dataset = prepare(log2, minimal_config)
+
+    assert dataset.n_peptides == 8
+    assert caught[0].filename == __file__
+
+
+def test_prepare_warns_when_raw_values_are_read_as_log2(
+    minimal_peptides_frame, minimal_config
+) -> None:
+    with pytest.warns(
+        ProteoForgeInputWarning,
+        match=r"The largest intensity is 1\d{3}(\.\d+)?, far above any log2 value, "
+        "but input_is_log2 is true",
+    ):
+        prepare(minimal_peptides_frame, minimal_config.replace(input_is_log2=True))
+
+
+@pytest.mark.parametrize("input_is_log2", [False, True])
+def test_prepare_says_nothing_when_the_scale_matches_the_config(
+    minimal_peptides_frame, minimal_config, input_is_log2: bool
+) -> None:
+    frame = minimal_peptides_frame
+    if input_is_log2:
+        frame = frame.with_columns(pl.col("intensity").log(base=2))
+    config = minimal_config.replace(input_is_log2=input_is_log2)
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        prepare(frame, config)
+
+    assert _input_warnings(caught) == []
+
+
+def test_prepare_checks_the_scale_of_the_rows_it_uses_only(
+    minimal_peptides_frame, minimal_config
+) -> None:
+    # Raw values in a protein below min_peptides and in a sample outside the
+    # design are left out before the check, so the log2 table passes.
+    log2 = minimal_peptides_frame.with_columns(pl.col("intensity").log(base=2))
+    small = pl.DataFrame(
+        {
+            "protein_id": ["P99999"] * 4,
+            "peptide_id": ["PEP1", "PEP1", "PEP1", "PEP1"],
+            "sample_id": ["S1", "S2", "S3", "S4"],
+            "intensity": [1.0e6] * 4,
+        }
+    )
+    extra = log2.filter(pl.col("sample_id") == "S1").with_columns(
+        sample_id=pl.lit("S9"), intensity=pl.lit(1.0e6)
+    )
+    frame = pl.concat([log2, small, extra])
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        prepare(frame, minimal_config.replace(input_is_log2=True))
+
+    assert _input_warnings(caught) == []
+
+
 def test_prepare_rejects_empty_table(minimal_peptides_frame, minimal_config) -> None:
     with pytest.raises(ProteoForgeValidationError, match="Peptide table is empty"):
         prepare(minimal_peptides_frame.head(0), minimal_config)
@@ -419,7 +502,8 @@ def test_prepare_keeps_source_names_of_extra_columns(minimal_config) -> None:
         intensity="quant",
     )
 
-    dataset = prepare(frame, minimal_config.replace(column_map=column_map))
+    config = minimal_config.replace(column_map=column_map, input_is_log2=True)
+    dataset = prepare(frame, config)
 
     assert dataset.carried_peptide_columns.to_dict(as_series=False) == {
         "protein_id": ["P1"] * 4,

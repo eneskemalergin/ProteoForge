@@ -295,6 +295,31 @@ def test_run_names_a_weight_it_cannot_use(
     assert not (tmp_path / "results").exists()
 
 
+def test_run_warns_in_one_line_when_log2_values_are_read_as_raw(
+    fixtures_dir: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    table = pl.read_parquet(fixtures_dir / "minimal_long.parquet")
+    log2 = table.with_columns(pl.col("intensity").log(base=2))
+    log2.write_parquet(tmp_path / "peptides.parquet")
+
+    code = main(
+        [
+            "run",
+            str(tmp_path / "peptides.parquet"),
+            "--config",
+            str(fixtures_dir / "minimal_config.yaml"),
+            "--out",
+            str(tmp_path / "results"),
+        ]
+    )
+
+    assert code == 0
+    error = capsys.readouterr().err
+    assert error.startswith("proteoforge: warning: Every intensity lies between")
+    assert "Set input_is_log2 to true if they are already log2." in error
+    assert error.count("\n") == 1
+
+
 def test_run_prints_scope_warnings_as_one_line_each(
     fixtures_dir: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

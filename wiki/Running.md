@@ -143,9 +143,10 @@ If the pool of workers cannot be started, or breaks during the fit, the fit runs
 
 ## Warnings and errors in Python
 
-What the command prints as `proteoforge: warning:` lines are ordinary Python warnings here, of two classes:
+What the command prints as `proteoforge: warning:` lines are ordinary Python warnings here, of three classes:
 
 - `ProteoForgeScopeWarning`: samples, proteins, or columns were left out ([Input table](Input-Table#what-is-left-out-with-a-warning)).
+- `ProteoForgeInputWarning`: the intensities look like another scale than `input_is_log2` says ([Input table](Input-Table#raw-or-log2)).
 - `ProteoForgeParallelFallbackWarning`: the fit ran without workers.
 
 A pipeline that should stop when a sample or protein is dropped can turn the first into an error. Save this as `strict.py`:

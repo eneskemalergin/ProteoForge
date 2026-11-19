@@ -22,6 +22,7 @@ PUBLIC_NAMES = [
     "PreparedDataset",
     "ProteoForgeError",
     "ProteoForgeIOError",
+    "ProteoForgeInputWarning",
     "ProteoForgeMissingExtraError",
     "ProteoForgeParallelFallbackWarning",
     "ProteoForgeScopeWarning",
@@ -105,3 +106,4 @@ def test_missing_extra_error_is_an_import_error() -> None:
 def test_warning_categories_are_user_warnings() -> None:
     assert issubclass(proteoforge.ProteoForgeParallelFallbackWarning, UserWarning)
     assert issubclass(proteoforge.ProteoForgeScopeWarning, UserWarning)
+    assert issubclass(proteoforge.ProteoForgeInputWarning, UserWarning)
