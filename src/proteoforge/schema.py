@@ -23,6 +23,8 @@ CLUSTER_ID = "cluster_id"
 CUT_METHOD = "cut_method"
 LINKAGE_METHOD = "linkage_method"
 DPF_ID = "dpf_id"
+MEDIAN_LOG2 = "median_log2"
+MEDIAN_NORMALIZED = "median_normalized"
 
 N_PEPTIDES = "n_peptides"
 N_DISCORDANT = "n_discordant"
@@ -119,6 +121,18 @@ PROTEIN_RESULT_SCHEMA: pl.Schema = pl.Schema(
         N_DPF: pl.Int64(),
         N_SINGLETONS: pl.Int64(),
         IS_DIFFERENTIAL: pl.Boolean(),
+    }
+)
+
+# One row per tested peptide and condition, sorted by protein, peptide, and
+# the conditions in the order of the run.
+PROFILE_RESULT_SCHEMA: pl.Schema = pl.Schema(
+    {
+        PROTEIN_ID: pl.String(),
+        PEPTIDE_ID: pl.String(),
+        CONDITION: pl.String(),
+        MEDIAN_LOG2: pl.Float64(),
+        MEDIAN_NORMALIZED: pl.Float64(),
     }
 )
 

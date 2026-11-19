@@ -26,7 +26,14 @@ from proteoforge import (
 if TYPE_CHECKING:
     from pathlib import Path
 
-TABLES = ["peptides.parquet", "peptides.tsv", "proteins.parquet", "proteins.tsv"]
+TABLES = [
+    "peptides.parquet",
+    "peptides.tsv",
+    "profiles.parquet",
+    "profiles.tsv",
+    "proteins.parquet",
+    "proteins.tsv",
+]
 
 
 def _stage_calls(path: Path, config: Config) -> DiscoveryResult:
@@ -103,6 +110,7 @@ def test_discovery_result_tables_are_the_saved_tables(
     assert folder == tmp_path / "results"
     assert result.peptides.equals(pl.read_parquet(folder / "peptides.parquet"))
     assert result.proteins.equals(pl.read_parquet(folder / "proteins.parquet"))
+    assert result.profiles.equals(pl.read_parquet(folder / "profiles.parquet"))
     assert result.peptides.height == 8
     assert result.proteins.get_column("protein_id").to_list() == ["P11111", "P22222"]
 

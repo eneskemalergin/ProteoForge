@@ -8,7 +8,7 @@ The examples start in the folder that the [Quick start](Quick-Start) leaves, and
 
 ## Peptides that look alike
 
-Each peptide is reduced to its profile: the median of its normalized intensity over the samples of each condition, one number per condition. Two conditions give a profile of two numbers, five conditions one of five.
+Each peptide is reduced to its profile: the median of its normalized intensity over the samples of each condition, one number per condition. Two conditions give a profile of two numbers, five conditions one of five. The results folder keeps the profiles ([Results](Results#the-profile-table)).
 
 Within a protein, the Euclidean distance between two profiles says how differently two peptides behave, and Ward linkage builds a tree from those distances: it joins the two closest peptides, then keeps joining the pair of groups whose union stays tightest, until one group is left. Every protein that is tested gets a tree, whether or not it has a discordant peptide. The one exception is a protein with fewer peptides than `cluster_min_peptides` (default 2): its peptides form one cluster.
 

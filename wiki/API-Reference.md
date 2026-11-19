@@ -9,7 +9,7 @@ import proteoforge as pf
 ## One call
 
 - **`discover(peptides, config, *, provenance=None, show_progress=False)`** returns a `DiscoveryResult`. Runs the four stages on a file path, a Polars `DataFrame`, or a `LazyFrame`. [Running](Running#in-python)
-- **`DiscoveryResult`** holds the result of one run. Attributes `dataset`, `discordance`, `clusters`, and `mapping` are the four stage results; `peptides` and `proteins` are the two result tables; `save(out_dir, *, overwrite=False)` writes the results folder. [Running](Running#in-python)
+- **`DiscoveryResult`** holds the result of one run. Attributes `dataset`, `discordance`, `clusters`, and `mapping` are the four stage results; `peptides`, `proteins`, and `profiles` are the three result tables; `save(out_dir, *, overwrite=False)` writes the results folder. [Running](Running#in-python)
 
 ## The four stages
 

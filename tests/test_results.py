@@ -25,7 +25,12 @@ from proteoforge import (
     run_discordance,
     save_results,
 )
-from proteoforge.schema import PEPTIDE_RESULT_SCHEMA, PROTEIN_RESULT_SCHEMA
+from proteoforge._results import peptide_profiles, profile_table
+from proteoforge.schema import (
+    PEPTIDE_RESULT_SCHEMA,
+    PROFILE_RESULT_SCHEMA,
+    PROTEIN_RESULT_SCHEMA,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -42,6 +47,8 @@ FILES = [
     "config.yaml",
     "peptides.parquet",
     "peptides.tsv",
+    "profiles.parquet",
+    "profiles.tsv",
     "proteins.parquet",
     "proteins.tsv",
     "run.json",
@@ -116,13 +123,66 @@ def run() -> Run:
         return _run(prepare(_frame(), _config()))
 
 
-def test_save_results_writes_six_files_and_returns_the_folder(
+def test_save_results_writes_every_file_and_returns_the_folder(
     run: Run, tmp_path: Path
 ) -> None:
     folder = save_results(tmp_path / "new" / "results", *run)
 
     assert folder == tmp_path / "new" / "results"
     assert sorted(path.name for path in folder.iterdir()) == FILES
+
+
+def test_save_results_profile_table(run: Run, tmp_path: Path) -> None:
+    folder = save_results(tmp_path, *run)
+    profiles = pl.read_parquet(folder / "profiles.parquet")
+
+    assert profiles.schema == PROFILE_RESULT_SCHEMA
+    # One row per tested peptide and condition, the control first.
+    assert profiles.height == 2 * run.dataset.n_peptides
+    assert profiles.get_column("condition").to_list()[:4] == [
+        "control",
+        "treated",
+        "control",
+        "treated",
+    ]
+    keys = profiles.select("protein_id", "peptide_id")
+    assert keys.equals(keys.sort("protein_id", "peptide_id", maintain_order=True))
+    # PB's first peptide rises by 3 in the treated samples; its siblings stay.
+    moved = profiles.filter(
+        (pl.col("protein_id") == "PB") & (pl.col("peptide_id") == "PEP0")
+    )
+    change = moved.get_column("median_log2").diff().item(1)
+    assert change == pytest.approx(3.0, abs=0.2)
+    assert pl.read_csv(folder / "profiles.tsv", separator="\t").equals(profiles)
+
+
+def test_profile_table_medians_are_the_clustered_profiles(run: Run) -> None:
+    from proteoforge.clustering._profiles import build_profile_blocks
+
+    profiles = profile_table(run.dataset)
+
+    for block in build_profile_blocks(run.dataset, run.discordance):
+        rows = profiles.filter(pl.col("protein_id") == block.protein_id)
+        medians = rows.get_column("median_normalized").to_numpy()
+        assert np.array_equal(medians.reshape(block.profiles.shape), block.profiles)
+
+
+def test_profile_table_takes_the_log2_of_raw_intensities() -> None:
+    frame = pl.DataFrame(
+        {
+            "protein_id": ["P1"] * 6,
+            "peptide_id": ["A"] * 6,
+            "condition": ["c", "c", "c", "t", "t", "t"],
+            "intensity": [2.0, 4.0, 8.0, 16.0, 16.0, 64.0],
+            "intensity_normalized": [0.0] * 6,
+        }
+    )
+
+    raw = peptide_profiles(frame, condition_levels=("c", "t"), input_is_log2=False)
+    log2 = peptide_profiles(frame, condition_levels=("c", "t"), input_is_log2=True)
+
+    assert raw.get_column("median_log2").to_list() == [2.0, 4.0]
+    assert log2.get_column("median_log2").to_list() == [4.0, 16.0]
 
 
 def test_save_results_peptide_table(run: Run, tmp_path: Path) -> None:

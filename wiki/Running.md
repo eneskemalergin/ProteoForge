@@ -30,7 +30,7 @@ $ proteoforge run peptides.csv --config config.yaml --out results --overwrite 2>
 Wrote results: 3 proteins, 15 peptides, 3 discordant peptides.
 ```
 
-`--overwrite` replaces the six files of the earlier run and leaves any other file in the folder alone. A folder that holds files and no `run.json` is not a results folder, and is refused with or without `--overwrite`.
+`--overwrite` replaces the files of the earlier run and leaves any other file in the folder alone. A folder that holds files and no `run.json` is not a results folder, and is refused with or without `--overwrite`.
 
 ### Exit status
 
@@ -71,13 +71,14 @@ result = discover("peptides.csv", config)
 
 - **`result.peptides`**: one row per tested peptide, the table saved as `peptides.tsv`.
 - **`result.proteins`**: one row per tested protein, the table saved as `proteins.tsv`.
+- **`result.profiles`**: one row per tested peptide and condition, the table saved as `profiles.tsv`.
 - **`result.save(folder)`** writes the results folder; `overwrite=True` replaces an earlier one.
 - **`result.dataset`**: the prepared table, with `intensity_normalized`.
 - **`result.discordance`**: the p-values and calls, before clustering.
 - **`result.clusters`**: the cluster of each peptide.
 - **`result.mapping`**: the dPF of each peptide.
 
-The two tables are Polars frames with the columns described on [Results](Results). The last four are what the four stages return.
+The three tables are Polars frames with the columns described on [Results](Results). The last four are what the four stages return.
 
 A script needs no `if __name__ == "__main__":` block around the call, and a notebook cell works the same way.
 

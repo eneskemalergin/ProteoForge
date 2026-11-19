@@ -34,6 +34,10 @@ All notable changes to ProteoForge are documented here. The format follows [Keep
   - The two centerings are not two ways to write one model: on the same data they give different p-values and different calls.
   - A condition with more samples does not pull the center. In a balanced design the center is the mean over all samples.
   - The saved `config.yaml` holds `centering`, and `run.json` records it under `settings`.
+- **Profile table** (`profiles.parquet`, `profiles.tsv`, `DiscoveryResult.profiles`): the results folder holds one row per tested peptide and condition, with the peptide's median log2 intensity and its median normalized intensity there.
+  - Which way a discordant peptide moved, and by how much, can be read from the folder: the difference of two `median_log2` values is a log2 fold change.
+  - `median_normalized` is the profile that the clustering compares and that the figures draw.
+  - The folder holds eight files. The format version stays 1: a file was added, and nothing was removed or changed.
 - **A warning on the intensity scale** (`ProteoForgeInputWarning`): `prepare()` warns when the intensities it uses contradict `input_is_log2`. Both mistakes run without an error and change every p-value.
   - Every value between 1 and 50 with `input_is_log2: false`: the values look like log2, and they are log-transformed a second time.
   - A value above 100 with `input_is_log2: true`: the values look raw, and they are used as they are.

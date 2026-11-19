@@ -15,7 +15,7 @@ It starts from a quantified peptide table: it does not search spectra, identify 
 - **Three kinds of result:** `dPF_0`, the canonical proteoform; `dPF_1`, `dPF_2`, and so on, a group of peptides with a discordant one among them; and `dPF_-1`, a discordant peptide on its own ([Clusters and dPFs](Clusters-and-dPFs)).
 - **Two ways to treat an imputed table:** the robust model down-weights outlying values, whatever their origin, and the weighted model takes your word for which values were imputed ([Imputation and weights](Imputation-and-Weights)).
 - **One command or one call:** `proteoforge run peptides.csv --config config.yaml --out results`, or `discover()` in Python ([Running](Running)).
-- **A results folder that explains itself:** two tables, the config, and a record of the run ([Results](Results)).
+- **A results folder that explains itself:** the calls and dPFs of every peptide and protein, where each peptide stands in each condition, the config, and a record of the run ([Results](Results)).
 
 ## Where to start
 

@@ -16,18 +16,24 @@ import polars as pl
 from proteoforge._exceptions import ProteoForgeIOError, ProteoForgeValidationError
 from proteoforge.schema import (
     CLUSTER_ID,
+    CONDITION,
     DPF_ID,
     FIT_STATUS,
+    INTENSITY,
     IS_DIFFERENTIAL,
     IS_DISCORDANT,
+    MEDIAN_LOG2,
+    MEDIAN_NORMALIZED,
     N_CLUSTERS,
     N_DISCORDANT,
     N_DPF,
     N_PEPTIDES,
     N_SINGLETONS,
+    NORMALIZED_INTENSITY,
     PEPTIDE_ID,
     PEPTIDE_RESULT_COLUMNS,
     PEPTIDE_RESULT_SCHEMA,
+    PROFILE_RESULT_SCHEMA,
     PROTEIN_ID,
     PROTEIN_RESULT_COLUMNS,
     PROTEIN_RESULT_SCHEMA,
@@ -49,6 +55,8 @@ PEPTIDES_PARQUET = "peptides.parquet"
 PEPTIDES_TSV = "peptides.tsv"
 PROTEINS_PARQUET = "proteins.parquet"
 PROTEINS_TSV = "proteins.tsv"
+PROFILES_PARQUET = "profiles.parquet"
+PROFILES_TSV = "profiles.tsv"
 CONFIG_YAML = "config.yaml"
 RUN_JSON = "run.json"
 
@@ -88,7 +96,7 @@ def save_results(
     """
     Write the results of one run to a folder.
 
-    The folder holds six files:
+    The folder holds eight files:
 
     - ``peptides.parquet`` and ``peptides.tsv``: one row per tested peptide,
       sorted by ``(protein_id, peptide_id)``, with ``protein_id``,
@@ -101,6 +109,12 @@ def save_results(
       (dPFs numbered 1 and up), ``n_singletons`` (peptides with ``dpf_id``
       -1), and ``is_differential`` (true when any peptide has a ``dpf_id``
       other than 0), then the carried per-protein input columns.
+    - ``profiles.parquet`` and ``profiles.tsv``: one row per tested peptide
+      and condition, sorted by protein, peptide, and the conditions in the
+      order of the run, the control first, with ``protein_id``,
+      ``peptide_id``, ``condition``, ``median_log2`` (the median log2
+      intensity of the peptide in the condition), and ``median_normalized``
+      (the median ``intensity_normalized``, the profile that was clustered).
     - ``config.yaml``: the configuration of the run. ``Config.from_yaml_path``
       reads it back to an equal ``Config``.
     - ``run.json``: the format version, the ProteoForge and dependency
@@ -109,7 +123,7 @@ def save_results(
       dropped proteins with their peptide counts, the carried and left-out
       input columns, and the result counts.
 
-    The two tables and ``config.yaml`` are byte-identical for identical input,
+    The three tables and ``config.yaml`` are byte-identical for identical input,
     configuration, and package versions. What differs between runs is under
     the ``run`` key of ``run.json``.
 
@@ -127,7 +141,7 @@ def save_results(
     mapping
         dPF mapping of the run.
     overwrite
-        When true, replace the six files of an earlier results folder. Other
+        When true, replace the files of an earlier results folder. Other
         files in the folder are left as they are.
 
     Returns
@@ -160,6 +174,7 @@ def save_results(
     config = shared_config(dataset, discordance, clusters, mapping)
     peptides = peptide_result_table(dataset, discordance, mapping)
     proteins = protein_result_table(dataset, peptides)
+    profiles = profile_table(dataset)
     record = _run_record(config, dataset, discordance, peptides, proteins)
 
     folder = Path(out_dir)
@@ -168,6 +183,8 @@ def save_results(
         (PEPTIDES_TSV, lambda path: peptides.write_csv(path, separator="\t")),
         (PROTEINS_PARQUET, proteins.write_parquet),
         (PROTEINS_TSV, lambda path: proteins.write_csv(path, separator="\t")),
+        (PROFILES_PARQUET, profiles.write_parquet),
+        (PROFILES_TSV, lambda path: profiles.write_csv(path, separator="\t")),
         (CONFIG_YAML, lambda path: path.write_text(config.to_yaml(), encoding="utf-8")),
         (
             RUN_JSON,
@@ -270,6 +287,76 @@ def protein_result_table(
             raise ProteoForgeValidationError(msg)
         table = joined
     return table.sort(PROTEIN_ID)
+
+
+def profile_table(dataset: PreparedDataset) -> pl.DataFrame:
+    """
+    One row per tested peptide and condition: where the peptide stands there.
+
+    Parameters
+    ----------
+    dataset
+        Prepared dataset of the run.
+
+    Returns
+    -------
+    polars.DataFrame
+        ``protein_id``, ``peptide_id``, ``condition``, ``median_log2``, and
+        ``median_normalized``, sorted by protein, peptide, and the conditions
+        in the order of the run.
+    """
+    return peptide_profiles(
+        dataset.peptides,
+        condition_levels=dataset.condition_levels,
+        input_is_log2=dataset.config.input_is_log2,
+    )
+
+
+def peptide_profiles(
+    peptides: pl.DataFrame,
+    *,
+    condition_levels: tuple[str, ...],
+    input_is_log2: bool,
+) -> pl.DataFrame:
+    """
+    Median log2 and normalized intensity of each peptide in each condition.
+
+    ``median_normalized`` is the profile that the clustering compares and the
+    figures draw, computed the same way.
+
+    Parameters
+    ----------
+    peptides
+        Rows of a prepared dataset, with ``condition``, ``intensity``, and
+        ``intensity_normalized``; any subset of its proteins.
+    condition_levels
+        Conditions in the order of the run, the control first.
+    input_is_log2
+        Whether ``intensity`` holds log2 values already.
+
+    Returns
+    -------
+    polars.DataFrame
+        One row per peptide and condition, in the schema of the profiles table.
+    """
+    log2 = pl.col(INTENSITY).cast(pl.Float64)
+    if not input_is_log2:
+        log2 = log2.log(base=2)
+    order = pl.DataFrame(
+        {CONDITION: list(condition_levels), "_order": range(len(condition_levels))},
+        schema={CONDITION: pl.String, "_order": pl.Int64},
+    )
+    return (
+        peptides.group_by((*_PEPTIDE_KEY, CONDITION))
+        .agg(
+            log2.median().alias(MEDIAN_LOG2),
+            pl.col(NORMALIZED_INTENSITY).median().alias(MEDIAN_NORMALIZED),
+        )
+        .join(order, on=CONDITION, how="inner", validate="m:1")
+        .sort([PROTEIN_ID, PEPTIDE_ID, "_order"])
+        .select(PROFILE_RESULT_SCHEMA.names())
+        .cast(PROFILE_RESULT_SCHEMA)
+    )
 
 
 def _run_record(

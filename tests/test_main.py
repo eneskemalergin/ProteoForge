@@ -21,7 +21,14 @@ from proteoforge.__main__ import main
 if TYPE_CHECKING:
     from pathlib import Path
 
-TABLES = ["peptides.parquet", "peptides.tsv", "proteins.parquet", "proteins.tsv"]
+TABLES = [
+    "peptides.parquet",
+    "peptides.tsv",
+    "profiles.parquet",
+    "profiles.tsv",
+    "proteins.parquet",
+    "proteins.tsv",
+]
 
 
 def _arguments(fixtures_dir: Path, out: Path, *extra: str) -> list[str]:

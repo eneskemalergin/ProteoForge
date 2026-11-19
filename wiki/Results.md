@@ -1,9 +1,10 @@
 # Results
 
-A run leaves one folder with six files: two tables, each in two formats, and two files that say how the tables were made.
+A run leaves one folder with eight files: three tables, each in two formats, and two files that say how the tables were made.
 
 - **`peptides.parquet`** and **`peptides.tsv`**: one row per tested peptide.
 - **`proteins.parquet`** and **`proteins.tsv`**: one row per tested protein.
+- **`profiles.parquet`** and **`profiles.tsv`**: one row per tested peptide and condition.
 - **`config.yaml`**: the configuration of the run, defaults included.
 - **`run.json`**: the versions, the input file, the scope, and the counts.
 
@@ -51,9 +52,54 @@ PROT_B      1             0      1             true
 PROT_C      0             0      0             false
 ```
 
+## The profile table
+
+A call says that a peptide changed differently from its siblings, not which way or by how much. The profile table says that: where each tested peptide stands in each condition.
+
+- **`protein_id`** and **`peptide_id`** (text): the peptide.
+- **`condition`** (text): one of the conditions of the config. The rows of a peptide follow the order of the run, the control first.
+- **`median_log2`** (float): the median log2 intensity of the peptide over the samples of the condition, as read, before it was normalized.
+- **`median_normalized`** (float): the median of `intensity_normalized` over the same samples. This is the profile that the clustering compares ([Clusters and dPFs](Clusters-and-dPFs#peptides-that-look-alike)) and that the figures draw.
+
+The difference of two `median_log2` values is a log2 fold change. Save this as `change.py`: it puts each peptide's change from control to treated beside its call.
+
+<!-- file: change.py -->
+```python
+import polars as pl
+
+profiles = pl.read_parquet("results/profiles.parquet")
+peptides = pl.read_parquet("results/peptides.parquet")
+changes = (
+    profiles.pivot(on="condition", index=["protein_id", "peptide_id"], values="median_log2")
+    .with_columns(change=(pl.col("treated") - pl.col("control")).round(2))
+    .join(peptides.select("protein_id", "peptide_id", "is_discordant"), on=["protein_id", "peptide_id"])
+    .filter(pl.col("protein_id").is_in(["PROT_A", "PROT_B"]))
+    .select("peptide_id", "change", "is_discordant")
+)
+print(changes.write_csv(separator="\t"), end="")
+```
+
+```console
+$ python change.py | column -t
+peptide_id  change  is_discordant
+A1          -0.07   false
+A2          1.01    true
+A3          -0.04   false
+A4          0.13    false
+A5          0.87    true
+A6          -0.11   false
+B1          -0.23   false
+B2          0.01    false
+B3          -1.85   true
+B4          0.06    false
+B5          0.02    false
+```
+
+`A2` and `A5` rose by 1.01 and 0.87, about a doubling, and `B3` fell by 1.85. No other peptide of the two proteins moved by more than 0.23.
+
 ## Reading the tables from code
 
-Both tables load with any Parquet reader. Save this as `read.py`: it lists the peptides outside the canonical proteoform, with the protein-level counts beside them.
+The tables load with any Parquet reader. Save this as `read.py`: it lists the peptides outside the canonical proteoform, with the protein-level counts beside them.
 
 <!-- file: read.py -->
 ```python

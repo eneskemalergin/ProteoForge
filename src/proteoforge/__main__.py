@@ -37,7 +37,7 @@ def build_parser() -> argparse.ArgumentParser:
         description=(
             "Prepare the peptide table, test every peptide for discordance, "
             "cluster the peptides of each protein, assign dPF IDs, and write "
-            "peptides.parquet, peptides.tsv, proteins.parquet, proteins.tsv, "
+            "the peptide, protein, and profile tables as Parquet and TSV, "
             "config.yaml, and run.json to the results folder."
         ),
     )

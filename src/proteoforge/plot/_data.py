@@ -9,13 +9,14 @@ import numpy as np
 import polars as pl
 
 from proteoforge._exceptions import ProteoForgeValidationError
+from proteoforge._results import peptide_profiles
 from proteoforge.clustering._distance import condensed_to_square, euclidean_condensed
 from proteoforge.schema import (
     CLUSTER_ID,
     CONDITION,
     DPF_ID,
     IS_DISCORDANT,
-    NORMALIZED_INTENSITY,
+    MEDIAN_NORMALIZED,
     PEPTIDE_ID,
     PROTEIN_ID,
 )
@@ -88,16 +89,13 @@ def protein_figure_data(result: DiscoveryResult, protein_id: str) -> ProteinFigu
 
     peptide_ids = tuple(assigned.get_column(PEPTIDE_ID).to_list())
     condition_levels = result.dataset.condition_levels
-    medians = (
-        result.dataset.peptides.filter(of_protein)
-        .group_by([PEPTIDE_ID, CONDITION])
-        .agg(pl.col(NORMALIZED_INTENSITY).median())
-    )
-    row = {peptide: index for index, peptide in enumerate(peptide_ids)}
-    column = {condition: index for index, condition in enumerate(condition_levels)}
-    profiles = np.full((len(row), len(column)), np.nan, dtype=np.float64)
-    for peptide, condition, value in medians.iter_rows():
-        profiles[row[peptide], column[condition]] = value
+    # The numbers of the profiles table that the results folder holds.
+    medians = peptide_profiles(
+        result.dataset.peptides.filter(of_protein),
+        condition_levels=condition_levels,
+        input_is_log2=result.dataset.config.input_is_log2,
+    ).select(PEPTIDE_ID, CONDITION, MEDIAN_NORMALIZED)
+    profiles = _profile_matrix(medians, peptide_ids, condition_levels)
 
     return ProteinFigureData(
         protein_id=protein_id,
@@ -108,6 +106,20 @@ def protein_figure_data(result: DiscoveryResult, protein_id: str) -> ProteinFigu
         cluster_id=assigned.get_column(CLUSTER_ID).to_numpy().astype(np.int64),
         dpf_id=assigned.get_column(DPF_ID).to_numpy().astype(np.int64),
     )
+
+
+def _profile_matrix(
+    medians: pl.DataFrame,
+    peptide_ids: tuple[str, ...],
+    condition_levels: tuple[str, ...],
+) -> npt.NDArray[np.float64]:
+    """Place ``(peptide_id, condition, median)`` rows in a matrix."""
+    row = {peptide: index for index, peptide in enumerate(peptide_ids)}
+    column = {condition: index for index, condition in enumerate(condition_levels)}
+    profiles = np.full((len(row), len(column)), np.nan, dtype=np.float64)
+    for peptide, condition, value in medians.iter_rows():
+        profiles[row[peptide], column[condition]] = value
+    return profiles
 
 
 def scaled_distances(profiles: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:

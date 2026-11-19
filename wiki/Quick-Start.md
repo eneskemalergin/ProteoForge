@@ -88,6 +88,8 @@ $ ls results
 config.yaml
 peptides.parquet
 peptides.tsv
+profiles.parquet
+profiles.tsv
 proteins.parquet
 proteins.tsv
 run.json

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from proteoforge._results import (
     peptide_result_table,
+    profile_table,
     protein_result_table,
     save_results,
     shared_config,
@@ -87,13 +88,27 @@ class DiscoveryResult:
         """
         return protein_result_table(self.dataset, self.peptides)
 
+    @property
+    def profiles(self) -> pl.DataFrame:
+        """
+        One row per tested peptide and condition.
+
+        The table that :meth:`save` writes as ``profiles.parquet``:
+        ``protein_id``, ``peptide_id``, ``condition``, ``median_log2`` (the
+        median log2 intensity of the peptide in the condition), and
+        ``median_normalized`` (the median ``intensity_normalized``, the
+        profile that was clustered). The rows of a peptide follow the
+        conditions in the order of the run, the control first.
+        """
+        return profile_table(self.dataset)
+
     def save(self, out_dir: str | Path, *, overwrite: bool = False) -> Path:
         """
         Write the results folder of this run.
 
         The folder is the one :func:`~proteoforge.save_results` writes for the
-        four results: the two tables as Parquet and TSV, ``config.yaml``, and
-        ``run.json``.
+        four results: the peptide, protein, and profile tables as Parquet and
+        TSV, ``config.yaml``, and ``run.json``.
 
         Parameters
         ----------

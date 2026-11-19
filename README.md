@@ -138,6 +138,7 @@ The command and both ways in Python write the same results folder:
 
 - `peptides.parquet` and `peptides.tsv`: one row per tested peptide, with its three p-values, `is_discordant`, `fit_status`, `cluster_id`, and `dpf_id`, then the carried per-peptide columns.
 - `proteins.parquet` and `proteins.tsv`: one row per tested protein, with `n_peptides`, `n_discordant`, `n_clusters`, `n_dpf`, `n_singletons`, and `is_differential`, then the carried per-protein columns.
+- `profiles.parquet` and `profiles.tsv`: one row per tested peptide and condition, with the peptide's median log2 intensity and median normalized intensity there: which way a peptide moved, and by how much.
 - `config.yaml`: the configuration of the run.
 - `run.json`: package versions, the input file's name and sha256, the settings, the samples used, the dropped proteins, the carried and left-out columns, and the result counts.
 
