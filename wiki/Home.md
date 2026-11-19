@@ -20,7 +20,7 @@ It starts from a quantified peptide table: it does not search spectra, identify 
 ## Where to start
 
 - New to the tool: [Installation](Installation), then the [Quick start](Quick-Start), which runs a table of 18 peptides from start to finish.
-- Preparing your own data: [Input table](Input-Table) and [Imputation and weights](Imputation-and-Weights).
+- Preparing your own data: [Input table](Input-Table), [Imputation and weights](Imputation-and-Weights), and [From search output](From-Search-Output), which takes a search engine's report to an input table.
 - Reading a result: [Results](Results), then [Figures](Figures).
 - Deciding on settings: [Configuration](Configuration).
 - Before relying on a result: [Limits](Limits).

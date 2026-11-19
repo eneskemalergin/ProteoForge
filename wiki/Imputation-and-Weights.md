@@ -144,5 +144,6 @@ The command line has no option for a separate provenance file, so there the colu
 
 ## Where next
 
+- [From search output](From-Search-Output): a search engine's report taken to an input table, with its gaps marked and filled.
 - [Discordance](Discordance): how the two models test a peptide, and what a weight does in the fit.
 - [Limits](Limits): what imputation means for a call.

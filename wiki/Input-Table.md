@@ -180,5 +180,6 @@ Three things are dropped without stopping the run, and each is named in a warnin
 ## Where next
 
 - [Imputation and weights](Imputation-and-Weights): why a missing value is rejected, and how to tell ProteoForge which values were imputed.
+- [From search output](From-Search-Output): from a report with precursors and gaps to a table that passes these rules.
 - [Configuration](Configuration): `column_map`, `min_peptides`, and every other setting.
 - [Results](Results): where the carried columns end up.

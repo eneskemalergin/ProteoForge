@@ -10,6 +10,7 @@
 
 - [Input table](Input-Table)
 - [Imputation and weights](Imputation-and-Weights)
+- [From search output](From-Search-Output)
 
 **The method**
 
