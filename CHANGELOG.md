@@ -38,6 +38,9 @@ All notable changes to ProteoForge are documented here. The format follows [Keep
   - Which way a discordant peptide moved, and by how much, can be read from the folder: the difference of two `median_log2` values is a log2 fold change.
   - `median_normalized` is the profile that the clustering compares and that the figures draw.
   - The folder holds eight files. The format version stays 1: a file was added, and nothing was removed or changed.
+- **Results read back** (`read_results()`, `SavedResults`): `read_results(folder)` reads a results folder that `proteoforge run` or `save_results()` wrote: its three tables with their types, its config, and its `run.json`.
+  - `plot.peptide_profiles()` and `plot.peptide_clusters()` take what it returns, so a saved run is drawn without being run again, with the numbers a run in memory draws.
+  - A folder without a finished run, written in a later format version, lacking a file, or holding a table of another kind is refused with `ProteoForgeIOError`.
 - **A warning on the intensity scale** (`ProteoForgeInputWarning`): `prepare()` warns when the intensities it uses contradict `input_is_log2`. Both mistakes run without an error and change every p-value.
   - Every value between 1 and 50 with `input_is_log2: false`: the values look like log2, and they are log-transformed a second time.
   - A value above 100 with `input_is_log2: true`: the values look raw, and they are used as they are.

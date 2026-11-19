@@ -40,6 +40,8 @@ Each is a frozen dataclass with the `config` of the run, a Polars table, and a `
 
 - **`read_peptides(path, config)`** returns a Polars `DataFrame`. Reads a peptide file the way a run does, with the column names mapped and the samples restricted to the config, and without normalizing. [Input table](Input-Table#files-and-frames)
 - **`read_provenance(path, *, fmt="auto")`** returns a Polars `DataFrame`. Reads a provenance table for the `provenance` argument. [Imputation and weights](Imputation-and-Weights#in-python)
+- **`read_results(folder)`** returns a `SavedResults`. Reads a results folder back, with its tables in their types. [Results](Results#reading-the-tables-from-code)
+- **`SavedResults`** holds a results folder read back: `folder`, `config`, the `peptides`, `proteins`, and `profiles` tables, and `record`, the content of `run.json`. The figure functions take it. [Figures](Figures#from-a-results-folder)
 
 ## Multiple testing
 

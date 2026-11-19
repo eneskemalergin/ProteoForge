@@ -11,9 +11,10 @@ if TYPE_CHECKING:
     from matplotlib.figure import Figure
 
     from proteoforge._discover import DiscoveryResult
+    from proteoforge._results import SavedResults
 
 
-def peptide_profiles(result: DiscoveryResult, protein_id: str) -> Figure:
+def peptide_profiles(result: DiscoveryResult | SavedResults, protein_id: str) -> Figure:
     """
     Draw the condition profiles of one protein's peptides, colored by dPF.
 
@@ -28,7 +29,8 @@ def peptide_profiles(result: DiscoveryResult, protein_id: str) -> Figure:
     Parameters
     ----------
     result
-        Results of one run, from :func:`~proteoforge.discover`.
+        Results of one run, from :func:`~proteoforge.discover`, or a saved
+        results folder from :func:`~proteoforge.read_results`.
     protein_id
         A protein of the run.
 
@@ -52,7 +54,7 @@ def peptide_profiles(result: DiscoveryResult, protein_id: str) -> Figure:
     return draw_profiles(protein_figure_data(result, protein_id))
 
 
-def peptide_clusters(result: DiscoveryResult, protein_id: str) -> Figure:
+def peptide_clusters(result: DiscoveryResult | SavedResults, protein_id: str) -> Figure:
     """
     Draw the distances between one protein's peptide profiles, by cluster.
 
@@ -65,7 +67,8 @@ def peptide_clusters(result: DiscoveryResult, protein_id: str) -> Figure:
     Parameters
     ----------
     result
-        Results of one run, from :func:`~proteoforge.discover`.
+        Results of one run, from :func:`~proteoforge.discover`, or a saved
+        results folder from :func:`~proteoforge.read_results`.
     protein_id
         A protein of the run.
 

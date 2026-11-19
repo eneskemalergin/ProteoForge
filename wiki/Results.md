@@ -99,7 +99,7 @@ B5          0.02    false
 
 ## Reading the tables from code
 
-The tables load with any Parquet reader. Save this as `read.py`: it lists the peptides outside the canonical proteoform, with the protein-level counts beside them.
+The tables load with any Parquet reader, and `read_results(folder)` reads the three of them, `config.yaml`, and `run.json` back in one call, for code and for the figures ([Figures](Figures#from-a-results-folder)). Save this as `read.py`: it lists the peptides outside the canonical proteoform, with the protein-level counts beside them.
 
 <!-- file: read.py -->
 ```python

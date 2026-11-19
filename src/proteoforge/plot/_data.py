@@ -9,7 +9,7 @@ import numpy as np
 import polars as pl
 
 from proteoforge._exceptions import ProteoForgeValidationError
-from proteoforge._results import peptide_profiles
+from proteoforge._results import SavedResults, peptide_profiles
 from proteoforge.clustering._distance import condensed_to_square, euclidean_condensed
 from proteoforge.schema import (
     CLUSTER_ID,
@@ -61,14 +61,17 @@ class ProteinFigureData:
     dpf_id: npt.NDArray[np.int64]
 
 
-def protein_figure_data(result: DiscoveryResult, protein_id: str) -> ProteinFigureData:
+def protein_figure_data(
+    result: DiscoveryResult | SavedResults, protein_id: str
+) -> ProteinFigureData:
     """
     Collect one protein's profiles, calls, clusters, and dPFs.
 
     Parameters
     ----------
     result
-        Results of one run.
+        Results of one run, in memory or read back from its folder. Both give
+        the same numbers.
     protein_id
         A protein of the run.
 
@@ -83,19 +86,28 @@ def protein_figure_data(result: DiscoveryResult, protein_id: str) -> ProteinFigu
         If the protein is not in the results.
     """
     of_protein = pl.col(PROTEIN_ID) == protein_id
-    assigned = result.mapping.table.filter(of_protein).sort(PEPTIDE_ID)
+    if isinstance(result, SavedResults):
+        assigned = result.peptides.filter(of_protein).sort(PEPTIDE_ID)
+        condition_levels = result.config.condition_levels
+        medians = result.profiles.filter(of_protein)
+    else:
+        assigned = result.mapping.table.filter(of_protein).sort(PEPTIDE_ID)
+        condition_levels = result.dataset.condition_levels
+        # The numbers of the profile table that the results folder holds.
+        medians = peptide_profiles(
+            result.dataset.peptides.filter(of_protein),
+            condition_levels=condition_levels,
+            input_is_log2=result.dataset.config.input_is_log2,
+        )
     if assigned.is_empty():
         raise ProteoForgeValidationError(_not_in_results(result, protein_id))
 
     peptide_ids = tuple(assigned.get_column(PEPTIDE_ID).to_list())
-    condition_levels = result.dataset.condition_levels
-    # The numbers of the profiles table that the results folder holds.
-    medians = peptide_profiles(
-        result.dataset.peptides.filter(of_protein),
-        condition_levels=condition_levels,
-        input_is_log2=result.dataset.config.input_is_log2,
-    ).select(PEPTIDE_ID, CONDITION, MEDIAN_NORMALIZED)
-    profiles = _profile_matrix(medians, peptide_ids, condition_levels)
+    profiles = _profile_matrix(
+        medians.select(PEPTIDE_ID, CONDITION, MEDIAN_NORMALIZED),
+        peptide_ids,
+        condition_levels,
+    )
 
     return ProteinFigureData(
         protein_id=protein_id,
@@ -146,11 +158,18 @@ def scaled_distances(profiles: npt.NDArray[np.float64]) -> npt.NDArray[np.float6
     return distances / largest if largest > 0.0 else distances
 
 
-def _not_in_results(result: DiscoveryResult, protein_id: str) -> str:
-    dropped = result.dataset.dropped_proteins
-    if dropped is not None and protein_id in dropped.get_column(PROTEIN_ID).to_list():
+def _not_in_results(result: DiscoveryResult | SavedResults, protein_id: str) -> str:
+    if isinstance(result, SavedResults):
+        config = result.config
+        prepared = result.record.get("prepare", {})
+        dropped = list(prepared.get("proteins_dropped", {}))
+    else:
+        config = result.dataset.config
+        table = result.dataset.dropped_proteins
+        dropped = [] if table is None else table.get_column(PROTEIN_ID).to_list()
+    if protein_id in dropped:
         return (
             f"Protein '{protein_id}' was left out of the run: it has fewer than "
-            f"{result.dataset.config.min_peptides} peptides (min_peptides)."
+            f"{config.min_peptides} peptides (min_peptides)."
         )
     return f"Protein '{protein_id}' is not in the results."

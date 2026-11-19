@@ -5,14 +5,16 @@ from __future__ import annotations
 import json
 import platform
 import tempfile
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from importlib.metadata import version
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import polars as pl
 
+from proteoforge._config import Config
 from proteoforge._exceptions import ProteoForgeIOError, ProteoForgeValidationError
 from proteoforge.schema import (
     CLUSTER_ID,
@@ -43,7 +45,6 @@ from proteoforge.schema import (
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from proteoforge._config import Config
     from proteoforge.types import (
         ClusterResult,
         DiscordanceResult,
@@ -428,6 +429,119 @@ def _run_record(
             "n_jobs_effective": discordance.metadata.get("n_jobs_effective"),
         },
     }
+
+
+@dataclass(frozen=True)
+class SavedResults:
+    """
+    A results folder read back by :func:`read_results`.
+
+    Attributes
+    ----------
+    folder
+        The results folder.
+    config
+        The configuration of the run, from ``config.yaml``.
+    peptides
+        ``peptides.parquet``: one row per tested peptide.
+    proteins
+        ``proteins.parquet``: one row per tested protein.
+    profiles
+        ``profiles.parquet``: one row per tested peptide and condition.
+    record
+        ``run.json``: the record of the run.
+    """
+
+    folder: Path
+    config: Config
+    peptides: pl.DataFrame
+    proteins: pl.DataFrame
+    profiles: pl.DataFrame
+    record: dict[str, Any]
+
+
+def read_results(folder: str | Path) -> SavedResults:
+    """
+    Read a results folder that :func:`save_results` or ``proteoforge run`` wrote.
+
+    The three tables are read from their Parquet files, so they keep their
+    types and the carried columns. The figures of :mod:`proteoforge.plot` take
+    the result, so a saved run can be drawn without being run again.
+
+    Parameters
+    ----------
+    folder
+        A results folder.
+
+    Returns
+    -------
+    SavedResults
+        The tables, the configuration, and the record of the run.
+
+    Raises
+    ------
+    ProteoForgeIOError
+        If ``folder`` holds no finished run, was written in a later format
+        version, lacks one of the files, or holds a table that is not one of
+        a results folder.
+    ProteoForgeValidationError
+        If its ``config.yaml`` is not a valid configuration.
+    """
+    path = Path(folder)
+    record_path = path / RUN_JSON
+    if not record_path.is_file():
+        msg = f"{path} has no {RUN_JSON}, so it is not a finished results folder."
+        raise ProteoForgeIOError(msg)
+    try:
+        record = json.loads(record_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        msg = f"Cannot read {record_path}: {exc}"
+        raise ProteoForgeIOError(msg) from exc
+    written = record.get("format_version") if isinstance(record, dict) else None
+    if not isinstance(written, int) or written > RESULTS_FORMAT_VERSION:
+        msg = (
+            f"{path} was written in format version {written!r}, and this version "
+            f"of ProteoForge reads version {RESULTS_FORMAT_VERSION}. Read it with "
+            "the version that wrote it, named in its run.json."
+        )
+        raise ProteoForgeIOError(msg)
+    missing = [
+        name
+        for name in (CONFIG_YAML, PEPTIDES_PARQUET, PROTEINS_PARQUET, PROFILES_PARQUET)
+        if not (path / name).is_file()
+    ]
+    if missing:
+        msg = (
+            f"{path} lacks {missing}. A folder written before the profile table "
+            "existed lacks profiles.parquet: run the analysis again to read it."
+        )
+        raise ProteoForgeIOError(msg)
+    return SavedResults(
+        folder=path,
+        config=Config.from_yaml_path(path / CONFIG_YAML),
+        peptides=_read_table(path / PEPTIDES_PARQUET, PEPTIDE_RESULT_SCHEMA),
+        proteins=_read_table(path / PROTEINS_PARQUET, PROTEIN_RESULT_SCHEMA),
+        profiles=_read_table(path / PROFILES_PARQUET, PROFILE_RESULT_SCHEMA),
+        record=record,
+    )
+
+
+def _read_table(path: Path, fixed: pl.Schema) -> pl.DataFrame:
+    """Read one table of a results folder and check its fixed columns."""
+    try:
+        table = pl.read_parquet(path)
+    except (OSError, pl.exceptions.PolarsError) as exc:
+        detail = str(exc).strip().splitlines()
+        msg = f"Cannot read {path}: {detail[0] if detail else exc!r}"
+        raise ProteoForgeIOError(msg) from exc
+    leading = pl.Schema(list(table.schema.items())[: len(fixed)])
+    if leading != fixed:
+        msg = (
+            f"{path} is not a table of a results folder: its first columns are "
+            f"{leading.names()}, where {fixed.names()} with their types belong."
+        )
+        raise ProteoForgeIOError(msg)
+    return table
 
 
 def _strings(value: object) -> list[str]:

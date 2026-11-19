@@ -20,6 +20,7 @@ from proteoforge import (
     ProteoForgeValidationError,
     discover,
     plot,
+    read_results,
 )
 from proteoforge.clustering._profiles import build_profile_blocks
 from proteoforge.plot._data import (
@@ -303,6 +304,49 @@ def test_figure_data_matches_the_profiles_that_were_clustered(
         assert data.condition_levels == block.condition_levels
         np.testing.assert_array_equal(data.profiles, block.profiles)
         np.testing.assert_array_equal(data.is_discordant, block.is_discordant)
+
+
+def test_figures_of_a_saved_folder_show_the_numbers_of_the_run(
+    planted: DiscoveryResult, tmp_path
+) -> None:
+    saved = read_results(planted.save(tmp_path / "results"))
+
+    for protein_id in ("P1", "P2"):
+        live = protein_figure_data(planted, protein_id)
+        read = protein_figure_data(saved, protein_id)
+
+        assert read.peptide_ids == live.peptide_ids
+        assert read.condition_levels == live.condition_levels
+        np.testing.assert_array_equal(read.profiles, live.profiles)
+        np.testing.assert_array_equal(read.is_discordant, live.is_discordant)
+        np.testing.assert_array_equal(read.cluster_id, live.cluster_id)
+        np.testing.assert_array_equal(read.dpf_id, live.dpf_id)
+    assert isinstance(plot.peptide_profiles(saved, "P1"), Figure)
+    assert isinstance(plot.peptide_clusters(saved, "P1"), Figure)
+
+
+def test_figures_of_a_saved_folder_name_a_protein_that_was_left_out(
+    tmp_path,
+) -> None:
+    frame = _planted_frame().filter(
+        (pl.col("protein_id") == "P1") | pl.col("peptide_id").is_in(["PEP0", "PEP1"])
+    )
+    config = Config(
+        control_condition="control",
+        conditions=CONDITIONS,
+        input_is_log2=True,
+        n_jobs=1,
+    )
+    with pytest.warns(UserWarning, match="P2"):
+        saved = read_results(discover(frame, config).save(tmp_path / "results"))
+
+    with pytest.raises(
+        ProteoForgeValidationError,
+        match=r"'P2' was left out of the run: it has fewer than 4 peptides",
+    ):
+        plot.peptide_clusters(saved, "P2")
+    with pytest.raises(ProteoForgeValidationError, match="'P9' is not in the results"):
+        plot.peptide_profiles(saved, "P9")
 
 
 def test_figure_data_takes_clusters_and_dpfs_from_the_results(

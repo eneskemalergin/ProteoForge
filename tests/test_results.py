@@ -21,6 +21,7 @@ from proteoforge import (
     assign_proteoforms,
     prepare,
     prepare_from_parquet,
+    read_results,
     run_cluster,
     run_discordance,
     save_results,
@@ -183,6 +184,64 @@ def test_profile_table_takes_the_log2_of_raw_intensities() -> None:
 
     assert raw.get_column("median_log2").to_list() == [2.0, 4.0]
     assert log2.get_column("median_log2").to_list() == [4.0, 16.0]
+
+
+def test_read_results_gives_back_what_was_saved(run: Run, tmp_path: Path) -> None:
+    folder = save_results(tmp_path / "results", *run)
+
+    saved = read_results(folder)
+
+    assert saved.folder == folder
+    assert saved.config == run.dataset.config
+    for name in ("peptides", "proteins", "profiles"):
+        expected = pl.read_parquet(folder / f"{name}.parquet")
+        assert getattr(saved, name).equals(expected), name
+    assert saved.record == json.loads((folder / "run.json").read_text())
+    # The carried columns come back with their types.
+    assert saved.peptides.get_column("start").dtype == pl.Int64
+    assert saved.proteins.get_column("gene").to_list()[0] == "GENE_PA"
+
+
+def test_read_results_takes_a_folder_as_text(run: Run, tmp_path: Path) -> None:
+    folder = save_results(tmp_path / "results", *run)
+
+    assert read_results(str(folder)).folder == folder
+
+
+def test_read_results_refuses_a_folder_without_a_finished_run(tmp_path: Path) -> None:
+    (tmp_path / "notes.txt").write_text("not a run")
+
+    with pytest.raises(ProteoForgeIOError, match=r"has no run\.json"):
+        read_results(tmp_path)
+
+
+def test_read_results_refuses_a_later_format_version(run: Run, tmp_path: Path) -> None:
+    folder = save_results(tmp_path / "results", *run)
+    record = json.loads((folder / "run.json").read_text())
+    record["format_version"] = 2
+    (folder / "run.json").write_text(json.dumps(record))
+
+    with pytest.raises(ProteoForgeIOError, match="written in format version 2"):
+        read_results(folder)
+
+
+def test_read_results_names_a_missing_file(run: Run, tmp_path: Path) -> None:
+    # A folder written before the profile table existed has no profiles.parquet.
+    folder = save_results(tmp_path / "results", *run)
+    (folder / "profiles.parquet").unlink()
+
+    with pytest.raises(ProteoForgeIOError, match=r"lacks \['profiles\.parquet'\]"):
+        read_results(folder)
+
+
+def test_read_results_refuses_a_table_of_another_kind(run: Run, tmp_path: Path) -> None:
+    folder = save_results(tmp_path / "results", *run)
+    pl.DataFrame({"protein_id": ["PA"], "score": [1.0]}).write_parquet(
+        folder / "proteins.parquet"
+    )
+
+    with pytest.raises(ProteoForgeIOError, match="is not a table of a results folder"):
+        read_results(folder)
 
 
 def test_save_results_peptide_table(run: Run, tmp_path: Path) -> None:

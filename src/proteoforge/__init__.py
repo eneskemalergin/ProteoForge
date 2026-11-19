@@ -16,7 +16,7 @@ from proteoforge._exceptions import (
     ProteoForgeScopeWarning,
     ProteoForgeValidationError,
 )
-from proteoforge._results import save_results
+from proteoforge._results import SavedResults, read_results, save_results
 from proteoforge.cluster import (
     ClusterResult,
     ProteoformMappingResult,
@@ -53,6 +53,7 @@ __all__ = [
     "ProteoForgeScopeWarning",
     "ProteoForgeValidationError",
     "ProteoformMappingResult",
+    "SavedResults",
     "__version__",
     "assign_proteoforms",
     "discover",
@@ -64,6 +65,7 @@ __all__ = [
     "prepare_from_parquet",
     "read_peptides",
     "read_provenance",
+    "read_results",
     "run_cluster",
     "run_discordance",
     "save_results",

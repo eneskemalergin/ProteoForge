@@ -1,6 +1,6 @@
 # Figures
 
-A row of the result table says that `A2` is discordant and in `dPF_1`. A figure shows what that looked like: which way the peptide went, how far from its siblings, and what moved with it. `proteoforge.plot` draws two figures, both of one protein of one result.
+A row of the result table says that `A2` is discordant and in `dPF_1`. A figure shows what that looked like: which way the peptide went, how far from its siblings, and what moved with it. `proteoforge.plot` draws two figures, both of one protein of one result: a result in memory, or a results folder read back.
 
 They are drawn with matplotlib, which ProteoForge does not install by default; it comes with the `plots` extra ([Installation](Installation#figures)).
 
@@ -70,6 +70,29 @@ Both functions return a matplotlib `Figure`.
 - **To change it,** use the figure as any other: `figure.axes[0]` is the plot, so `figure.axes[0].set_title("...", loc="left")` replaces its title.
 
 The figures do not go through `matplotlib.pyplot`, so nothing stays open after a loop over many proteins, and `plt.show()` does not show them.
+
+## From a results folder
+
+A run of the command leaves a folder and no Python object. `read_results()` reads the folder back, and both figure functions take what it returns. The numbers come from the folder's profile table, which holds the numbers a run in memory draws, so the figures are the same ([Results](Results#the-profile-table)). Save this as `from_folder.py`:
+
+<!-- file: from_folder.py -->
+```python
+from proteoforge import plot, read_results
+
+saved = read_results("results")
+print(saved.config.condition_levels, saved.peptides.height, "peptides")
+plot.peptide_profiles(saved, "PROT_B").savefig("PROT_B_from_folder.png", dpi=144)
+```
+
+```console
+$ python from_folder.py
+('control', 'treated') 15 peptides
+$ ls PROT_B_*.png
+PROT_B_from_folder.png
+PROT_B_profiles.png
+```
+
+The folder is the one `proteoforge run` wrote in the Quick start; nothing is run again.
 
 ## Proteins it cannot draw
 
