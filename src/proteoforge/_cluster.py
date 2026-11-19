@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 
 
 def run_cluster(
-    prepared: PreparedDataset,
+    dataset: PreparedDataset,
     discordance: DiscordanceResult,
     *,
     show_progress: bool = False,
@@ -41,7 +41,7 @@ def run_cluster(
 
     Parameters
     ----------
-    prepared
+    dataset
         Normalized handoff from :func:`proteoforge.prepare.prepare`.
     discordance
         Discordance result from :func:`proteoforge.discordance.run_discordance`.
@@ -64,12 +64,12 @@ def run_cluster(
         If ``config.linkage`` is not ``ward`` or the prepare/discordance
         handoff fails validation.
     """
-    config = prepared.config
+    config = dataset.config
     if config.linkage != "ward":
         msg = "Only linkage='ward' is supported."
         raise ProteoForgeValidationError(msg)
 
-    blocks = build_profile_blocks(prepared, discordance)
+    blocks = build_profile_blocks(dataset, discordance)
     if not blocks:
         return ClusterResult(
             config=config,

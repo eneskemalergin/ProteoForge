@@ -127,7 +127,7 @@ def _warn_parallel_fallback(reason: str) -> None:
 
 
 def run_discordance(
-    prepared: PreparedDataset,
+    dataset: PreparedDataset,
     *,
     batching: str = "shape",
     show_progress: bool = False,
@@ -138,7 +138,7 @@ def run_discordance(
 
     Parameters
     ----------
-    prepared
+    dataset
         Validated, normalized dataset from :func:`proteoforge.prepare`.
     batching
         Fitting grouping strategy: ``"scalar"`` (one design at a time),
@@ -189,9 +189,9 @@ def run_discordance(
         msg = f"Unknown batching strategy '{batching}'. Valid: {valid}."
         raise ProteoForgeValidationError(msg)
 
-    config = prepared.config
+    config = dataset.config
     model = select_model(config.model)
-    blocks = build_protein_blocks(prepared)
+    blocks = build_protein_blocks(dataset)
     jobs_requested = config.n_jobs if n_jobs is None else n_jobs
 
     if batching == "shape":

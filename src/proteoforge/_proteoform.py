@@ -24,20 +24,20 @@ _HAS_DISCORDANT = "_has_discordant"
 
 
 def assign_proteoforms(
-    prepared: PreparedDataset,
+    dataset: PreparedDataset,
     discordance: DiscordanceResult,
-    cluster: ClusterResult,
+    clusters: ClusterResult,
 ) -> ProteoformMappingResult:
     """
     Assign dPF IDs to every peptide in the prepared scope.
 
     Parameters
     ----------
-    prepared
+    dataset
         Normalized handoff from :func:`proteoforge.prepare.prepare`.
     discordance
         Discordance result from :func:`proteoforge.discordance.run_discordance`.
-    cluster
+    clusters
         Cluster result from :func:`proteoforge.cluster.run_cluster`.
 
     Returns
@@ -50,9 +50,9 @@ def assign_proteoforms(
     ProteoForgeValidationError
         If handoff configs differ or the mapping table violates dPF rules.
     """
-    _validate_configs(prepared, discordance, cluster)
+    _validate_configs(dataset, discordance, clusters)
     base = (
-        prepared.peptides.select([PROTEIN_ID, PEPTIDE_ID])
+        dataset.peptides.select([PROTEIN_ID, PEPTIDE_ID])
         .unique()
         .sort([PROTEIN_ID, PEPTIDE_ID])
     )
@@ -61,13 +61,13 @@ def assign_proteoforms(
         base.join(flags, on=[PROTEIN_ID, PEPTIDE_ID], how="left")
         .with_columns(pl.col(IS_DISCORDANT).fill_null(False))
         .join(
-            cluster.table.select([PROTEIN_ID, PEPTIDE_ID, CLUSTER_ID]),
+            clusters.table.select([PROTEIN_ID, PEPTIDE_ID, CLUSTER_ID]),
             on=[PROTEIN_ID, PEPTIDE_ID],
             how="left",
         )
     )
 
-    if cluster.table.is_empty():
+    if clusters.table.is_empty():
         table = mapping.with_columns(pl.lit(0, dtype=pl.Int64).alias(DPF_ID))
     else:
         dpf_map = _cluster_dpf_map(mapping)
@@ -80,18 +80,18 @@ def assign_proteoforms(
     _validate_mapping(table)
     metadata = _mapping_metadata(table)
     return ProteoformMappingResult(
-        config=prepared.config,
+        config=dataset.config,
         table=table.select([PROTEIN_ID, PEPTIDE_ID, IS_DISCORDANT, CLUSTER_ID, DPF_ID]),
         metadata=metadata,
     )
 
 
 def _validate_configs(
-    prepared: PreparedDataset,
+    dataset: PreparedDataset,
     discordance: DiscordanceResult,
-    cluster: ClusterResult,
+    clusters: ClusterResult,
 ) -> None:
-    if prepared.config != discordance.config or prepared.config != cluster.config:
+    if dataset.config != discordance.config or dataset.config != clusters.config:
         msg = "PreparedDataset, DiscordanceResult, and ClusterResult configs differ."
         raise ProteoForgeValidationError(msg)
 

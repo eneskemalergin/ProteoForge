@@ -40,6 +40,7 @@ All notable changes to ProteoForge are documented here. The format follows [Keep
   - `elbow` cuts where the merge distance accelerates most. It is not the dynamicTreeCut algorithm.
   - `fixed_count` cuts the tree into `fixed_n_clusters` clusters. No height is involved.
   - The `cut_method` column of `ClusterResult.table` holds the new names.
+- **Argument names of the stages** (`run_discordance()`, `run_cluster()`, `assign_proteoforms()`): the prepared dataset is `dataset` and the cluster result is `clusters` in every stage, as in `save_results()` and on `DiscoveryResult`. They were `prepared` in the three stage functions and `cluster` in `assign_proteoforms()`. A call that passes them by position is not affected.
 
 ### Fixed
 
