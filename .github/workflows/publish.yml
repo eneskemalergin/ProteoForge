@@ -28,6 +28,10 @@ jobs:
     name: Build and check distributions
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    permissions:
+      contents: read
+      # Reads the CI runs of the tagged commit.
+      actions: read
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -42,6 +46,25 @@ jobs:
       - name: Require a vX.Y.Z tag on main
         if: github.event_name == 'push'
         run: bash .github/scripts/check_release_tag.sh
+
+      - name: Require a changelog section for the version
+        if: github.event_name == 'push'
+        run: bash .github/scripts/changelog_section.sh CHANGELOG.md "${GITHUB_REF_NAME#v}" > /dev/null
+
+      - name: Require a passing CI run on the tagged commit
+        # CI runs on pushes to main, not on tags: push main, let CI pass, then
+        # push the tag. A run that fails here can be run again once CI passes.
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          passed=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml \
+            --commit "$GITHUB_SHA" --event push --status success \
+            --json databaseId --jq length)
+          if [[ "$passed" -eq 0 ]]; then
+            echo "::error::No passing CI run on main for $GITHUB_SHA. Wait for CI, then run this workflow again."
+            exit 1
+          fi
 
       - name: Build wheel and sdist
         run: uv build

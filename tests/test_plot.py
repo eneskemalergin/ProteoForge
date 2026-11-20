@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import builtins
+import io
 import struct
 import subprocess
 import sys
+from dataclasses import replace
 
 import numpy as np
 import polars as pl
@@ -479,6 +481,33 @@ def test_draw_profiles_slants_long_condition_names() -> None:
     assert {label.get_rotation() for label in short_labels} == {0.0}
     assert {label.get_rotation() for label in long_labels} == {30.0}
     assert [label.get_text() for label in long_labels] == list(levels)
+
+
+def test_figures_draw_ids_with_dollar_signs_as_written() -> None:
+    # matplotlib reads text between two dollar signs as math, and fails on
+    # some of it when the figure is drawn.
+    data = replace(
+        _figure_data(
+            [0, 1],
+            [False, True],
+            peptide_ids=["PEP$\\frac$", "PEP$A$B"],
+            condition_levels=("ctrl$1", "treat$\\frac$"),
+        ),
+        protein_id="SYN$\\frac$",
+    )
+
+    profiles = draw_profiles(data)
+    clusters = draw_clusters(data)
+    for figure in (profiles, clusters):
+        figure.savefig(io.BytesIO(), format="png")
+
+    assert profiles.axes[0].get_title(loc="left") == "SYN$\\frac$: peptide profiles"
+    assert [label.get_text() for label in profiles.axes[0].get_xticklabels()] == [
+        "ctrl$1",
+        "treat$\\frac$",
+    ]
+    names = [label.get_text() for label in clusters.axes[0].get_yticklabels()]
+    assert sorted(names) == ["PEP$A$B", "PEP$\\frac$"]
 
 
 def test_draw_profiles_thins_the_lines_of_a_protein_with_many_peptides() -> None:

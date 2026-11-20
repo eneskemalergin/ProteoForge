@@ -167,7 +167,8 @@ def run_discordance(
     Raises
     ------
     ProteoForgeValidationError
-        If ``batching`` is not a known strategy or the model has no backend.
+        If ``batching`` is not a known strategy, ``n_jobs`` is neither -1 nor
+        a positive integer, or the model has no backend.
 
     Notes
     -----
@@ -189,6 +190,10 @@ def run_discordance(
         msg = f"Unknown batching strategy '{batching}'. Valid: {valid}."
         raise ProteoForgeValidationError(msg)
 
+    if n_jobs is not None and (isinstance(n_jobs, bool) or n_jobs == 0 or n_jobs < -1):
+        # The same rule as Config.n_jobs.
+        msg = f"n_jobs must be -1 or a positive integer, got {n_jobs!r}."
+        raise ProteoForgeValidationError(msg)
     config = dataset.config
     model = select_model(config.model)
     blocks = build_protein_blocks(dataset)

@@ -49,7 +49,13 @@ class ElbowCut:
 
 @dataclass(frozen=True)
 class FixedCountCut:
-    """Fixed cluster count from ``config.fixed_n_clusters``."""
+    """
+    Fixed cluster count from ``config.fixed_n_clusters``.
+
+    The count is raised to ``config.cluster_min_clusters`` when that is larger,
+    and capped at the number of peptides. ``config.cluster_max_clusters``
+    bounds only the elbow rule.
+    """
 
     name: str = "fixed_count"
 

@@ -145,14 +145,21 @@ def draw_profiles(data: ProteinFigureData) -> ProteinFigure:
             )
 
     levels = list(data.condition_levels)
-    axes.set_xticks(positions, labels=levels)
+    # IDs and names are drawn as written: matplotlib reads text between two
+    # dollar signs as math, and fails on some of it.
+    axes.set_xticks(positions, labels=levels, parse_math=False)
     if sum(len(level) for level in levels) > _MAX_LEVEL_CHARACTERS:
         axes.tick_params(axis="x", labelrotation=30)
         for tick_label in axes.get_xticklabels():
             tick_label.set_horizontalalignment("right")
     axes.set_xlim(-0.25, len(positions) - 0.75)
     axes.set_ylabel("Normalized intensity (median per condition)")
-    axes.set_title(f"{data.protein_id}: peptide profiles", loc="left", color=_INK)
+    axes.set_title(
+        f"{data.protein_id}: peptide profiles",
+        loc="left",
+        color=_INK,
+        parse_math=False,
+    )
     _quiet_axes(axes)
     axes.grid(axis="y", color=_GRID, linewidth=0.8)
     axes.set_axisbelow(True)
@@ -246,7 +253,9 @@ def draw_clusters(data: ProteinFigureData) -> ProteinFigure:
     if n_peptides <= _MAX_NAMED_PEPTIDES:
         names = [_short_name(data.peptide_ids[index]) for index in order]
         font_size = float(np.clip(9.0 - 0.1 * (n_peptides - 15), 5.5, 9.0))
-        axes.set_yticks(np.arange(n_peptides), labels=names, fontsize=font_size)
+        axes.set_yticks(
+            np.arange(n_peptides), labels=names, fontsize=font_size, parse_math=False
+        )
     else:
         axes.set_yticks([])
         axes.set_ylabel(f"{n_peptides} peptides, ordered by cluster", labelpad=20)
@@ -259,6 +268,7 @@ def draw_clusters(data: ProteinFigureData) -> ProteinFigure:
         f"{data.protein_id}: distances between peptide profiles",
         loc="left",
         color=_INK,
+        parse_math=False,
     )
 
     bar_axes = figure.add_axes((0.0, 0.0, 0.1, 0.1))

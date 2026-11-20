@@ -232,3 +232,72 @@ def test_attach_provenance_mismatch(minimal_peptides_frame) -> None:
     )
     with pytest.raises(ProteoForgeValidationError, match="not present in peptide"):
         attach_provenance(peptides, provenance)
+
+
+@pytest.mark.parametrize("suffix", [".csv", ".tsv", ".txt"])
+def test_read_provenance_reads_delimited_ids_as_text(tmp_path, suffix: str) -> None:
+    from proteoforge.io import read_provenance
+
+    separator = "," if suffix == ".csv" else "\t"
+    path = tmp_path / f"provenance{suffix}"
+    rows = [
+        ["protein_id", "peptide_id", "sample_id", "is_real", "weight"],
+        ["007", "001", "01", "true", "1"],
+        ["7", "1", "1", "false", "0.5"],
+    ]
+    path.write_text("".join(separator.join(row) + "\n" for row in rows))
+
+    frame = read_provenance(path)
+
+    assert frame.get_column("protein_id").to_list() == ["007", "7"]
+    assert frame.get_column("peptide_id").to_list() == ["001", "1"]
+    assert frame.get_column("sample_id").to_list() == ["01", "1"]
+    assert frame.get_column("weight").to_list() == [1.0, 0.5]
+
+
+def test_read_provenance_names_an_unreadable_file(tmp_path) -> None:
+    from proteoforge._exceptions import ProteoForgeIOError
+    from proteoforge.io import read_provenance
+
+    path = tmp_path / "provenance.parquet"
+    path.write_bytes(b"not parquet")
+
+    with pytest.raises(ProteoForgeIOError, match="Cannot read provenance file"):
+        read_provenance(path)
+
+
+def test_attach_provenance_names_keys_on_more_than_one_row(
+    minimal_peptides_frame,
+) -> None:
+    # A join on a repeated key would repeat the peptide table's row.
+    keys = minimal_peptides_frame.select("protein_id", "peptide_id", "sample_id")
+    provenance = pl.concat([keys, keys.head(1)]).with_columns(
+        is_real=pl.lit(True), is_complete_missing=pl.lit(False)
+    )
+
+    with pytest.raises(
+        ProteoForgeValidationError,
+        match=(
+            r"The provenance table has 2 rows that share their protein, peptide, "
+            r"and sample IDs with another row\. "
+            r"Examples: \[\('P11111', 'PEP1', 'S1'\)\]"
+        ),
+    ):
+        attach_provenance(minimal_peptides_frame, provenance)
+
+
+def test_attach_provenance_says_the_keys_take_proteoforge_names(
+    minimal_peptides_frame,
+) -> None:
+    provenance = minimal_peptides_frame.select(
+        pl.col("protein_id").alias("prot"),
+        "peptide_id",
+        "sample_id",
+        is_real=pl.lit(True),
+    )
+
+    with pytest.raises(
+        ProteoForgeValidationError,
+        match="column_map does not apply to the provenance table",
+    ):
+        attach_provenance(minimal_peptides_frame, provenance)

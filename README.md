@@ -12,7 +12,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/python-3.12%2B-2D7D46?style=flat-square&logo=python&logoColor=white" alt="Python 3.12+">
-  <img src="https://img.shields.io/badge/version-0.0.5-8B5CF6?style=flat-square" alt="v0.0.5">
+  <img src="https://img.shields.io/badge/version-0.1.0-8B5CF6?style=flat-square" alt="v0.1.0">
   <a href="https://github.com/eneskemalergin/ProteoForge/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/eneskemalergin/ProteoForge/ci.yml?branch=main&style=flat-square&logo=github&label=CI" alt="CI"></a>
   <!-- <a href="https://codecov.io/gh/eneskemalergin/ProteoForge"><img src="https://img.shields.io/codecov/c/github/eneskemalergin/ProteoForge?branch=main&style=flat-square&logo=codecov&logoColor=white" alt="Coverage"></a> -->
   <img src="https://img.shields.io/badge/license-MIT-4B9D6E?style=flat-square" alt="MIT">
@@ -77,7 +77,7 @@ ProteoForge needs Python 3.12 or newer. Runtime dependencies: NumPy 2.2+, Polars
 pip install proteoforge
 ```
 
-The [figures](#figures) need matplotlib 3.8.4 or newer, which the `plots` extra installs:
+The [figures](https://github.com/eneskemalergin/ProteoForge#figures) need matplotlib 3.8.4 or newer, which the `plots` extra installs:
 
 ```bash
 pip install "proteoforge[plots]"
@@ -169,7 +169,7 @@ For a table already in memory, pass a Polars `DataFrame` or `LazyFrame` to `disc
 
 ## Figures
 
-`proteoforge.plot` draws two figures of one protein from the result of `discover()`. It needs the `plots` extra (see [Installation](#installation)).
+`proteoforge.plot` draws two figures of one protein from the result of `discover()`. It needs the `plots` extra (see [Installation](https://github.com/eneskemalergin/ProteoForge#installation)).
 
 ```python
 from proteoforge import plot
@@ -221,7 +221,7 @@ uv run pytest --cov=proteoforge --cov-report=term-missing
 
 Tests use small fixtures in `tests/fixtures/`. `load_fixture_bundle()` loads a dataset described by a `manifest.yaml` (a peptide file plus its config).
 
-Releases start at v0.1.0: pushing a `vX.Y.Z` tag builds the package and publishes it to PyPI through trusted publishing, with the version taken from the tag.
+Releases start at v0.1.0: pushing a `vX.Y.Z` tag on `main` builds the package and publishes it to PyPI through trusted publishing, with the version taken from the tag. The upload waits for a changelog section for that version and for a passing CI run on the tagged commit, so `main` is pushed first and the tag after CI passes.
 
 ## Citation
 

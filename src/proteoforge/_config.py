@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import operator
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field, replace
+from numbers import Real
 from pathlib import Path
 from typing import Any, Literal, Self, SupportsIndex
 
@@ -82,6 +84,26 @@ def _as_bool(data: dict[str, Any], key: str, default: bool) -> bool:
         msg = f"Config value '{key}' must be true or false, got {value!r}."
         raise ProteoForgeValidationError(msg)
     return value
+
+
+def _as_name(value: object, what: str) -> str:
+    """
+    Return a condition name or a sample ID as text.
+
+    A number is taken as its text. A null becomes the empty name, which the
+    configuration refuses. True, false, a list, or a mapping is refused: a
+    sample ID is text in the peptide table.
+    """
+    msg = f"{what} must be text, got {value!r}."
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        raise ProteoForgeValidationError(msg)
+    if isinstance(value, str):
+        return value
+    if isinstance(value, Real):
+        return str(value)
+    raise ProteoForgeValidationError(msg)
 
 
 def _as_column_map(value: object) -> ColumnMap:
@@ -177,9 +199,14 @@ class Config:
                     f"({len(samples)}). Add replicates in config.conditions."
                 )
                 raise ProteoForgeValidationError(msg)
-            for sample in samples:
+            for index, sample in enumerate(samples):
                 if not str(sample).strip():
                     msg = f"Condition '{condition}' contains an empty sample ID."
+                    raise ProteoForgeValidationError(msg)
+                if sample in samples[:index]:
+                    msg = (
+                        f"Sample '{sample}' is listed twice in condition '{condition}'."
+                    )
                     raise ProteoForgeValidationError(msg)
                 if sample in seen_samples:
                     msg = (
@@ -319,6 +346,13 @@ class Config:
             or a value has the wrong type or fails validation.
         """
         names = sorted(cls.__dataclass_fields__)
+        given: object = data
+        if not isinstance(given, Mapping):
+            msg = (
+                "Config must be a mapping of setting names to values, got "
+                f"{type(given).__name__}. Keys: {names}."
+            )
+            raise ProteoForgeValidationError(msg)
         unknown = sorted(str(key) for key in data if key not in names)
         if unknown:
             msg = f"Config has unknown key(s) {unknown}. Keys: {names}."
@@ -338,20 +372,28 @@ class Config:
 
         conditions: dict[str, tuple[str, ...]] = {}
         for condition, samples in conditions_raw.items():
+            name = _as_name(condition, "A condition name")
             if not isinstance(samples, (list, tuple)):
                 msg = (
-                    f"conditions['{condition}'] must be a list of sample IDs, "
+                    f"conditions['{name}'] must be a list of sample IDs, "
                     f"got {type(samples).__name__}."
                 )
                 raise ProteoForgeValidationError(msg)
-            conditions[str(condition)] = tuple(str(sample) for sample in samples)
+            if name in conditions:
+                # 1 and "1" are two keys of a dictionary and one condition.
+                msg = f"Condition '{name}' is listed twice in conditions."
+                raise ProteoForgeValidationError(msg)
+            conditions[name] = tuple(
+                _as_name(sample, f"A sample ID of condition '{name}'")
+                for sample in samples
+            )
 
         if "control_condition" not in data:
             msg = "Config must include 'control_condition'."
             raise ProteoForgeValidationError(msg)
 
         return cls(
-            control_condition=str(data["control_condition"]),
+            control_condition=_as_name(data["control_condition"], "control_condition"),
             conditions=conditions,
             min_peptides=_as_int(data, "min_peptides", 4),
             input_is_log2=_as_bool(data, "input_is_log2", False),
@@ -383,14 +425,22 @@ class Config:
 
     @classmethod
     def from_yaml(cls, text: str) -> Self:
-        """Parse YAML configuration text."""
+        """
+        Parse YAML configuration text.
+
+        Condition names, sample IDs, and the names in ``column_map`` are read
+        as written, so ``01`` stays ``01`` and ``NO`` stays ``NO``. A key
+        written twice in one mapping is refused.
+        """
         try:
             import yaml
+
+            from proteoforge._config_yaml import load_config_yaml
         except ImportError as exc:
             msg = "PyYAML is required for YAML parsing."
             raise ProteoForgeValidationError(msg) from exc
         try:
-            data = yaml.safe_load(text)
+            data = load_config_yaml(text)
         except yaml.YAMLError as exc:
             mark = getattr(exc, "problem_mark", None)
             where = (

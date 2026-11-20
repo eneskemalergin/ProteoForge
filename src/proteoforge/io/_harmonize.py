@@ -26,7 +26,9 @@ def select_representative_protein(
     Select a representative protein ID from a delimited string.
 
     Prefers UniProt accessions with ``priority_length`` characters when
-    multiple IDs are present.
+    multiple IDs are present. In a group, spaces around a member are ignored
+    and an empty member is skipped, so ``";P1"`` gives ``"P1"``. A group of
+    empty members gives ``""``.
 
     Parameters
     ----------
@@ -42,10 +44,12 @@ def select_representative_protein(
     str
         Representative protein ID.
     """
-    protein_ids = proteins.split(separator)
-    if len(protein_ids) == 1:
-        return protein_ids[0]
-
+    if separator not in proteins:
+        return proteins
+    protein_ids = [entry.strip() for entry in proteins.split(separator)]
+    protein_ids = [entry for entry in protein_ids if entry]
+    if not protein_ids:
+        return ""
     priority_ids = [entry for entry in protein_ids if len(entry) == priority_length]
     return priority_ids[0] if priority_ids else protein_ids[0]
 
@@ -107,6 +111,32 @@ def harmonize_columns(
     if rename_map:
         frame = frame.rename(rename_map)
     return frame
+
+
+def require_mapped_columns(
+    columns: list[str], column_map: ColumnMap, *, table: str
+) -> None:
+    """
+    Raise when ``column_map`` names a column that ``columns`` lacks.
+
+    Only a file is checked this way. A table in memory may come from
+    :func:`~proteoforge.io.read_peptides`, which has already given the columns
+    their ProteoForge names.
+
+    Raises
+    ------
+    ProteoForgeValidationError
+        If an entry of ``column_map`` names a column the table does not have.
+    """
+    present = set(columns)
+    for source, target in column_map.as_dict().items():
+        if source != target and source not in present:
+            msg = (
+                f"column_map maps '{source}' to '{target}', but the {table} has "
+                f"no column '{source}'. Correct the name, or remove the entry "
+                f"if the column is named '{target}'."
+            )
+            raise ProteoForgeValidationError(msg)
 
 
 def frame_is_canonical(frame: pl.DataFrame, column_map: ColumnMap) -> bool:
@@ -175,11 +205,21 @@ def resolve_protein_ids(
 
 
 def _resolve_protein_ids_expr(protein_col: str) -> pl.Expr:
-    parts = pl.col(protein_col).str.split(PROTEIN_GROUP_SEPARATOR)
+    # The members of a group are stripped, and empty ones skipped: ";P1" and
+    # "P1; Q22222" name P1 and Q22222. A group of empty members becomes null,
+    # a missing ID. An ID without the separator is left as it is.
+    column = pl.col(protein_col)
+    parts = (
+        column.str.split(PROTEIN_GROUP_SEPARATOR)
+        .list.eval(pl.element().str.strip_chars())
+        .list.eval(pl.element().filter(pl.element() != ""))
+    )
     preferred = parts.list.eval(
         pl.element().filter(pl.element().str.len_chars() == PRIORITY_ACCESSION_LENGTH)
     ).list.first()
-    return pl.coalesce(preferred, parts.list.first()).alias(protein_col)
+    representative = pl.coalesce(preferred, parts.list.first())
+    is_group = column.str.contains(PROTEIN_GROUP_SEPARATOR, literal=True)
+    return pl.when(is_group).then(representative).otherwise(column).alias(protein_col)
 
 
 def resolve_protein_ids_lazy(

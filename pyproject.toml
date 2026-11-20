@@ -14,7 +14,6 @@ keywords = ["proteomics", "mass-spectrometry", "bioinformatics"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Science/Research",
-    "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3 :: Only",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
@@ -72,7 +71,7 @@ Changelog = "https://github.com/eneskemalergin/ProteoForge/blob/main/CHANGELOG.m
 
 [tool.hatch.version]
 source = "vcs"
-fallback-version = "0.0.5"
+fallback-version = "0.1.0"
 
 [tool.hatch.build.hooks.vcs]
 version-file = "src/proteoforge/_version.py"

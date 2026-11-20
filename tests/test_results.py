@@ -225,6 +225,24 @@ def test_read_results_refuses_a_later_format_version(run: Run, tmp_path: Path) -
         read_results(folder)
 
 
+@pytest.mark.parametrize(
+    "record",
+    ["[1, 2]", "{}", '{"format_version": true}', '{"format_version": "1"}'],
+    ids=["list", "no-version", "boolean", "text"],
+)
+def test_read_results_refuses_a_run_record_without_a_format_version(
+    run: Run, tmp_path: Path, record: str
+) -> None:
+    folder = save_results(tmp_path / "results", *run)
+    (folder / "run.json").write_text(record)
+
+    with pytest.raises(
+        ProteoForgeIOError,
+        match=r"run\.json holds no format version, so .* is not a results folder",
+    ):
+        read_results(folder)
+
+
 def test_read_results_names_a_missing_file(run: Run, tmp_path: Path) -> None:
     # A folder written before the profile table existed has no profiles.parquet.
     folder = save_results(tmp_path / "results", *run)

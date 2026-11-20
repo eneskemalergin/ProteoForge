@@ -95,11 +95,11 @@ $ head -n 1 mapped/peptides.tsv | cut -f 1,2
 protein_id	peptide_id
 ```
 
-The result tables use ProteoForge's names whatever the file called them. A key of `column_map` that is not one of ProteoForge's column names is rejected with the list of valid keys.
+The result tables use ProteoForge's names whatever the file called them. A key of `column_map` that is not one of ProteoForge's column names is rejected with the list of valid keys, and a name it gives that is not a column of the file stops the run: a misspelt `Abundnce` would otherwise leave a column that happens to be called `intensity` to be read in its place.
 
 ## Protein groups
 
-A search engine reports a peptide shared between proteins under a group such as `A0A075B6K5;Q12345`. ProteoForge reduces a semicolon-separated group to one accession: the first one with six characters, the length of a classic UniProt accession, and when none has six, the first. `A0A075B6K5;Q12345` becomes `Q12345`. The peptides of two groups that reduce to the same accession are then tested together as one protein.
+A search engine reports a peptide shared between proteins under a group such as `A0A075B6K5;Q12345`. ProteoForge reduces a semicolon-separated group to one accession: the first one with six characters, the length of a classic UniProt accession, and when none has six, the first. `A0A075B6K5;Q12345` becomes `Q12345`. Spaces around an accession are ignored and an empty one is skipped, so `;Q12345` becomes `Q12345` too, and a group of separators alone counts as a row without a protein ID. The peptides of two groups that reduce to the same accession are then tested together as one protein.
 
 ## Files and frames
 
@@ -158,13 +158,14 @@ The other reasons, each with the words its message starts with:
 
 - A required column is absent: `Peptide table missing required columns`.
 - The table has a header and no rows: `Peptide table is empty`.
-- A row has no protein, peptide, or sample ID: `Column 'peptide_id' has 1 row(s) without a value`, with the name of the column that lacks it.
+- A row has no protein, peptide, or sample ID: `Column 'peptide_id' has 1 row(s) without a value`, with the name of the column that lacks it. An empty ID, or one of spaces only, counts as none.
 - The intensity column holds text: `Column 'intensity' must be numeric`.
 - Two rows share protein, peptide, and sample: `Duplicate peptide keys found`.
 - An intensity that is used is zero or negative and `input_is_log2` is false: `Non-positive intensity values found`.
 - A sample has the same intensity for every tested peptide: `Sample(s) ['ctrl_1'] have zero standard deviation`.
 - The config names a sample that the table does not have: `Config lists 1 sample(s) missing from the peptide table`.
 - `column_map` gives a column a name that another column of the table already has: `column_map maps 'Run' to 'sample_id', but the table already has a column named 'sample_id'`.
+- `column_map` names a column that the file does not have: `column_map maps 'Abundnce' to 'intensity', but the file renamed.csv has no column 'Abundnce'`.
 - An extra column has the name of a result column: `Input column(s) ['dpf_id'] have the name of a result column`.
 - A provenance column holds a value it cannot hold: `Column 'is_real' must hold true or false`, or `Column 'weight' must be numeric` ([Imputation and weights](Imputation-and-Weights#saying-which-values-were-imputed)).
 - No protein has enough peptides to be tested: `No protein has at least 4 peptides`.

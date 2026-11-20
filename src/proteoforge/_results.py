@@ -498,7 +498,13 @@ def read_results(folder: str | Path) -> SavedResults:
         msg = f"Cannot read {record_path}: {exc}"
         raise ProteoForgeIOError(msg) from exc
     written = record.get("format_version") if isinstance(record, dict) else None
-    if not isinstance(written, int) or written > RESULTS_FORMAT_VERSION:
+    if not isinstance(written, int) or isinstance(written, bool) or written < 1:
+        msg = (
+            f"{record_path} holds no format version, so {path} is not a results "
+            "folder written by ProteoForge."
+        )
+        raise ProteoForgeIOError(msg)
+    if written > RESULTS_FORMAT_VERSION:
         msg = (
             f"{path} was written in format version {written!r}, and this version "
             f"of ProteoForge reads version {RESULTS_FORMAT_VERSION}. Read it with "

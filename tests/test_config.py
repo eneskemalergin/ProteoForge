@@ -467,3 +467,153 @@ def test_config_rejects_a_list_where_it_takes_a_name(field: str) -> None:
             conditions={"control": ("S1", "S2"), "treated": ("S3", "S4")},
             **{field: ["ward"]},  # type: ignore[arg-type]
         )
+
+
+def test_config_from_yaml_keeps_condition_and_sample_names_as_written() -> None:
+    # YAML 1.1 reads yes, no, and NO as true and false, and 01 as the number 1.
+    text = (
+        "control_condition: 01\n"
+        "conditions:\n"
+        "  01: [yes, NO]\n"
+        "  off: [007, 1.50]\n"
+        "column_map:\n"
+        "  sample_id: on\n"
+    )
+
+    config = Config.from_yaml(text)
+
+    assert config.control_condition == "01"
+    assert config.conditions == {"01": ("yes", "NO"), "off": ("007", "1.50")}
+    assert config.column_map.sample_id == "on"
+
+
+def test_config_from_yaml_still_reads_other_values_as_yaml() -> None:
+    config = Config.from_yaml(
+        "control_condition: control\n"
+        "conditions: {control: [S1, S2], treated: [S3, S4]}\n"
+        "input_is_log2: yes\n"
+        "fdr: 0.01\n"
+    )
+
+    assert config.input_is_log2 is True
+    assert config.fdr == 0.01
+
+
+@pytest.mark.parametrize(
+    ("text", "key"),
+    [
+        (
+            "control_condition: control\n"
+            "conditions:\n"
+            "  control: [S1, S2]\n"
+            "  treated: [S3, S4]\n"
+            "  treated: [S5, S6]\n",
+            "treated",
+        ),
+        (
+            "control_condition: control\n"
+            "conditions:\n"
+            "  control: [S1, S2]\n"
+            "  1: [S3, S4]\n"
+            "  '1': [S5, S6]\n",
+            "1",
+        ),
+        (
+            "control_condition: control\n"
+            "fdr: 0.01\n"
+            "conditions: {control: [S1, S2], treated: [S3, S4]}\n"
+            "fdr: 0.05\n",
+            "fdr",
+        ),
+    ],
+    ids=["condition", "number-and-text", "setting"],
+)
+def test_config_from_yaml_rejects_a_key_written_twice(text: str, key: str) -> None:
+    # A YAML reader keeps the last value and drops the first without a word.
+    with pytest.raises(
+        ProteoForgeValidationError,
+        match=rf"Config is not valid YAML: the key '{key}' is written twice at line",
+    ):
+        Config.from_yaml(text)
+
+
+def test_config_from_yaml_rejects_an_empty_sample_id() -> None:
+    with pytest.raises(
+        ProteoForgeValidationError,
+        match="Condition 'control' contains an empty sample ID",
+    ):
+        Config.from_yaml(
+            "control_condition: control\n"
+            "conditions:\n  control: [S1, ~]\n  treated: [S3, S4]\n"
+        )
+
+
+def test_config_from_yaml_rejects_a_list_as_a_sample_id() -> None:
+    with pytest.raises(
+        ProteoForgeValidationError,
+        match=r"A sample ID of condition 'control' must be text, got \['S1'\]",
+    ):
+        Config.from_yaml(
+            "control_condition: control\n"
+            "conditions:\n  control: [[S1], S2]\n  treated: [S3, S4]\n"
+        )
+
+
+def test_config_from_dict_rejects_two_condition_names_that_are_one_text() -> None:
+    with pytest.raises(
+        ProteoForgeValidationError, match="Condition '1' is listed twice in conditions"
+    ):
+        Config.from_dict(
+            {
+                "control_condition": "1",
+                "conditions": {1: ["S1", "S2"], "1": ["S3", "S4"], "t": ["S5", "S6"]},
+            }
+        )
+
+
+@pytest.mark.parametrize(
+    ("conditions", "message"),
+    [
+        (
+            {"control": [True, "S2"], "treated": ["S3", "S4"]},
+            "A sample ID of condition 'control' must be text, got True",
+        ),
+        (
+            {True: ["S1", "S2"], "treated": ["S3", "S4"]},
+            "A condition name must be text, got True",
+        ),
+    ],
+    ids=["boolean-sample", "boolean-condition"],
+)
+def test_config_from_dict_rejects_a_name_that_is_not_text(
+    conditions: dict[object, list[object]], message: str
+) -> None:
+    with pytest.raises(ProteoForgeValidationError, match=message):
+        Config.from_dict({"control_condition": "treated", "conditions": conditions})
+
+
+def test_config_from_dict_reads_numbers_as_sample_ids() -> None:
+    config = Config.from_dict(
+        {"control_condition": "1", "conditions": {1: [11, 12], 2: [21, 22]}}
+    )
+
+    assert config.conditions == {"1": ("11", "12"), "2": ("21", "22")}
+
+
+def test_config_from_dict_rejects_a_value_that_is_not_a_mapping() -> None:
+    with pytest.raises(
+        ProteoForgeValidationError,
+        match="Config must be a mapping of setting names to values, got list",
+    ):
+        Config.from_dict(["control_condition"])  # type: ignore[arg-type]
+
+
+def test_config_names_a_sample_listed_twice_in_one_condition() -> None:
+    with pytest.raises(
+        ProteoForgeValidationError,
+        match="Sample 'S1' is listed twice in condition 'control'",
+    ):
+        Config(
+            control_condition="control",
+            conditions={"control": ("S1", "S1"), "treated": ("S3", "S4")},
+        )

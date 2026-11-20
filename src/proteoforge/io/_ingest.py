@@ -109,11 +109,14 @@ def materialize_peptide_table(
     config: Config,
 ) -> tuple[pl.DataFrame, tuple[str, ...]]:
     """
-    Harmonize, scope to configured samples, coerce types, and resolve protein groups.
+    Harmonize, coerce types, and resolve protein groups.
 
     Applies the same lazy pipeline used by :func:`read_peptides` so ``prepare``
     behaves identically whether input comes from a scan or an in-memory frame.
-    Every column of the input is kept.
+    Every column of the input is kept. A lazy scan is restricted to the
+    configured samples while it is read; an in-memory frame keeps every
+    sample, and :func:`~proteoforge.prepare.prepare` leaves the others out
+    with a warning.
 
     Parameters
     ----------
@@ -125,7 +128,8 @@ def materialize_peptide_table(
     Returns
     -------
     frame
-        Canonical long-format table restricted to configured samples.
+        Canonical long-format table, restricted to configured samples when
+        ``peptides`` is a lazy scan.
     samples_dropped_at_ingest
         Sample IDs removed during lazy ingest before the main collect. Empty for
         eager inputs or when no extra samples were present in the scan.
@@ -276,9 +280,9 @@ def _canonical_lazy_peptides(
     lf = lf.with_columns(_coerce_peptide_exprs(names))
     selected = config.selected_sample_ids
     present = _lazy_sample_ids(lf)
-    if None in present:
-        n_null = collect_peptides(lf.select(pl.col(SAMPLE_ID).null_count())).item()
-        raise _missing_id(SAMPLE_ID, int(n_null))
+    if any(sample is None or not sample.strip() for sample in present):
+        n_missing = collect_peptides(lf.select(_is_missing_id(SAMPLE_ID).sum())).item()
+        raise _missing_id(SAMPLE_ID, int(n_missing))
     samples_dropped_at_ingest = tuple(sorted(present - selected))
     lf = lf.filter(pl.col(SAMPLE_ID).is_in(list(selected)))
     return resolve_protein_ids_lazy(lf), samples_dropped_at_ingest
@@ -380,17 +384,23 @@ def require_polars_table(
 
 
 def require_ids(frame: pl.DataFrame, columns: tuple[str, ...]) -> None:
-    """Raise when one of the ID ``columns`` holds a null."""
-    counts = frame.select([pl.col(name).null_count() for name in columns]).row(0)
-    for name, n_null in zip(columns, counts, strict=True):
-        if n_null:
-            raise _missing_id(name, int(n_null))
+    """Raise when one of the text ID ``columns`` holds a null or blank text."""
+    counts = frame.select([_is_missing_id(name).sum() for name in columns]).row(0)
+    for name, n_missing in zip(columns, counts, strict=True):
+        if n_missing:
+            raise _missing_id(name, int(n_missing))
 
 
-def _missing_id(column: str, n_null: int) -> ProteoForgeValidationError:
+def _is_missing_id(column: str) -> pl.Expr:
+    """Whether a text ID is null, empty, or only spaces."""
+    return pl.col(column).is_null() | (pl.col(column).str.strip_chars() == "")
+
+
+def _missing_id(column: str, n_missing: int) -> ProteoForgeValidationError:
     return ProteoForgeValidationError(
-        f"Column '{column}' has {n_null} row(s) without a value. Every row "
-        "needs a protein ID, a peptide ID, and a sample ID."
+        f"Column '{column}' has {n_missing} row(s) without a value (null, empty, "
+        "or only spaces). Every row needs a protein ID, a peptide ID, and a "
+        "sample ID."
     )
 
 

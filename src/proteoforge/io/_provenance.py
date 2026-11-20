@@ -27,10 +27,15 @@ def read_provenance(
     """
     Load provenance masks or precomputed weights from file.
 
+    The key columns are ``protein_id``, ``peptide_id``, and ``sample_id``,
+    under these names: ``column_map`` does not apply to this table. In a CSV
+    or TSV file they are read as text, so an ID such as ``007`` keeps its
+    zeros, as in the peptide table.
+
     Parameters
     ----------
     path
-        Parquet or delimited file with the same keys as the peptide table.
+        Parquet, CSV, or TSV file (``.tsv`` or ``.txt``).
     fmt
         Reserved for future wide-format support. Currently long-format only.
 
@@ -53,20 +58,41 @@ def read_provenance(
         raise ProteoForgeIOError(msg)
 
     suffix = file_path.suffix.lower()
-    if suffix == ".parquet":
-        frame = pl.read_parquet(file_path)
-    elif suffix == ".csv":
-        frame = pl.read_csv(file_path)
-    elif suffix in {".tsv", ".txt"}:
-        frame = pl.read_csv(file_path, separator="\t")
-    else:
+    if suffix not in {".parquet", ".csv", ".tsv", ".txt"}:
         msg = (
             f"Unsupported provenance file extension '{suffix}'. "
-            "Use .parquet, .csv, or .tsv."
+            "Use .parquet, .csv, or .tsv (.txt is read as tab-separated)."
         )
         raise ProteoForgeIOError(msg)
+    try:
+        if suffix == ".parquet":
+            frame = pl.read_parquet(file_path)
+        else:
+            frame = _read_delimited(file_path, "," if suffix == ".csv" else "\t")
+    except (pl.exceptions.PolarsError, OSError) as exc:
+        detail = str(exc).strip().splitlines()
+        msg = (
+            f"Cannot read provenance file {file_path}: {detail[0] if detail else exc!r}"
+        )
+        raise ProteoForgeIOError(msg) from exc
 
     return provenance_from_frame(frame)
+
+
+def _read_delimited(path: Path, separator: str) -> pl.DataFrame:
+    """Read a delimited provenance file with its key columns as text."""
+    header = (
+        pl.scan_csv(path, separator=separator, infer_schema=False)
+        .collect_schema()
+        .names()
+    )
+    keys = {PROTEIN_ID, PEPTIDE_ID, SAMPLE_ID}
+    return pl.read_csv(
+        path,
+        separator=separator,
+        infer_schema_length=None,
+        schema_overrides={name: pl.String for name in header if name in keys},
+    )
 
 
 def provenance_from_frame(frame: pl.DataFrame) -> pl.DataFrame:
@@ -174,7 +200,8 @@ def _require_provenance_columns(frame: pl.DataFrame) -> None:
     if missing_keys:
         msg = (
             f"Provenance table missing key columns: {sorted(missing_keys)}. "
-            f"Required: {sorted(key_cols)}."
+            f"Required: {sorted(key_cols)}, under these names: column_map does "
+            "not apply to the provenance table."
         )
         raise ProteoForgeValidationError(msg)
 
@@ -204,8 +231,9 @@ def attach_provenance(peptides: pl.DataFrame, provenance: pl.DataFrame) -> pl.Da
     ProteoForgeValidationError
         If the provenance table lacks a key column or every value column, if
         one of its value columns holds values of the wrong kind, if the
-        peptide table already has one of its value columns, or if its keys do
-        not align with the peptide table.
+        peptide table already has one of its value columns, if two of its
+        rows have the same keys, or if its keys do not align with the peptide
+        table.
     """
     _require_provenance_columns(provenance)
     provenance = coerce_provenance_columns(provenance)
@@ -222,6 +250,17 @@ def attach_provenance(peptides: pl.DataFrame, provenance: pl.DataFrame) -> pl.Da
         msg = (
             f"The peptide table and the provenance table both have the column(s) "
             f"{in_both}. Keep them in one of the two."
+        )
+        raise ProteoForgeValidationError(msg)
+
+    repeated = provenance.filter(pl.struct(key_cols).is_duplicated())
+    if repeated.height > 0:
+        # A join would repeat the peptide table's rows.
+        examples = repeated.select(key_cols).unique(maintain_order=True).head(3).rows()
+        msg = (
+            f"The provenance table has {repeated.height} rows that share their "
+            f"protein, peptide, and sample IDs with another row. Examples: "
+            f"{examples}. Give each peptide and sample one row."
         )
         raise ProteoForgeValidationError(msg)
 

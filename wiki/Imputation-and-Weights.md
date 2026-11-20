@@ -124,7 +124,7 @@ B3 1.1e-78 true
 
 ## In Python
 
-The columns can be in the peptide table, as above, or in a table of their own that is passed as `provenance`, and not in both: a provenance table with a column that the peptide table already has is rejected. The separate table is a Polars `DataFrame`, with the same rules for its values. It needs the three key columns under ProteoForge's own names, `protein_id`, `peptide_id`, and `sample_id`, and for WLS either the two masks or `weight`. Save this as `separate.py`:
+The columns can be in the peptide table, as above, or in a table of their own that is passed as `provenance`, and not in both: a provenance table with a column that the peptide table already has is rejected. The separate table is a Polars `DataFrame`, with the same rules for its values. It needs the three key columns under ProteoForge's own names, `protein_id`, `peptide_id`, and `sample_id`, one row for each peptide and sample, and for WLS either the two masks or `weight`. `read_provenance()` reads the key columns of a CSV or TSV file as text, as for the peptide table. Save this as `separate.py`:
 
 <!-- file: separate.py -->
 ```python

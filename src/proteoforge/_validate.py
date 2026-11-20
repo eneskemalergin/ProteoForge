@@ -107,10 +107,15 @@ def validate_and_prepare(
         ),
     )
     if provenance is not None:
+        given: object = provenance
         require_polars_table(
             provenance,
             what="provenance table",
-            advice="Read a file with read_provenance(), and collect a LazyFrame.",
+            advice=(
+                "Call .collect() on it first."
+                if isinstance(given, pl.LazyFrame)
+                else "Read a file with read_provenance()."
+            ),
             lazy=False,
         )
     ingested = ingest_peptides(peptides, config)

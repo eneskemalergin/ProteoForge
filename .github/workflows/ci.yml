@@ -306,6 +306,8 @@ jobs:
               "config.yaml",
               "peptides.parquet",
               "peptides.tsv",
+              "profiles.parquet",
+              "profiles.tsv",
               "proteins.parquet",
               "proteins.tsv",
               "run.json",
@@ -315,7 +317,9 @@ jobs:
           assert record["proteoforge_version"] == pf.__version__, record
           assert record["mapping"]["n_peptides"] == 8, record
           assert pl.read_parquet("results/peptides.parquet").height == 8
-          assert pf.Config.from_yaml_path("results/config.yaml").control_condition == "control"
+          saved = pf.read_results("results")
+          assert saved.config.control_condition == "control"
+          assert saved.profiles.height == 16, saved.profiles
           print("results folder written by proteoforge", record["proteoforge_version"])
           PY
 
@@ -356,7 +360,7 @@ jobs:
 
       - name: Export locked runtime dependencies
         run: >-
-          uv export --frozen --no-dev --no-emit-project
+          uv export --frozen --no-dev --no-emit-project --extra plots
           --output-file "$RUNNER_TEMP/requirements.txt"
 
       - name: Audit for known vulnerabilities

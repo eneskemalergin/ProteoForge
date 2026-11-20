@@ -82,13 +82,15 @@ def prepare(
     - A ``condition`` column is ignored. Conditions come from
       ``config.conditions``.
     - A protein group such as ``"A0A075B6K5;Q12345"`` is reduced to one
-      accession: the first one with six characters, else the first.
+      accession: the first one with six characters, else the first. Spaces
+      around an accession are ignored, and an empty one is skipped.
 
     Rejected with ``ProteoForgeValidationError``:
 
     - a missing required column, an empty table, or a column that
       ``config.column_map`` would rename to the name of another column;
-    - a row without a protein, peptide, or sample ID;
+    - a row without a protein, peptide, or sample ID, where an empty ID, or
+      one of spaces only, counts as none;
     - an ``intensity`` column that is not numeric;
     - two rows with the same ``(protein_id, peptide_id, sample_id)``;
     - a null, NaN, or infinite intensity, and a peptide without a row for one
@@ -100,7 +102,7 @@ def prepare(
     - an extra column with the name of a result column, such as ``dpf_id``;
     - a mask that holds anything but true and false, a ``weight`` that is not
       numeric, and a ``provenance`` table with a column that the peptide table
-      already has;
+      already has, or with two rows for one peptide and sample;
     - under ``model="wls"``, a mask without a value, and a weight that is
       null, NaN, infinite, or negative;
     - a table in which no protein has ``config.min_peptides`` peptides.
@@ -146,7 +148,8 @@ def prepare_from_parquet(
     configured samples only, and the extra columns are reduced to one row per
     peptide while they are read. Prefer this over ``read_peptides`` +
     ``prepare`` when starting from a file path. The input rules are those of
-    :func:`prepare`.
+    :func:`prepare`, and every column named in ``config.column_map`` must be
+    in the file.
 
     A CSV or TSV file is parsed once more than a Parquet file, to find the
     type of each column from all of its rows. Its ID columns are read as text,

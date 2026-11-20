@@ -728,3 +728,16 @@ def test_unknown_batching_rejected() -> None:
     prepared = prepare(_discordant_frame(), config)
     with pytest.raises(ProteoForgeValidationError, match="batching"):
         run_discordance(prepared, batching="turbo")
+
+
+@pytest.mark.parametrize("n_jobs", [0, -2, True])
+def test_run_discordance_rejects_a_worker_count_that_config_rejects(
+    minimal_peptides_frame, minimal_config, n_jobs: int
+) -> None:
+    dataset = prepare(minimal_peptides_frame, minimal_config)
+
+    with pytest.raises(
+        ProteoForgeValidationError,
+        match=rf"n_jobs must be -1 or a positive integer, got {n_jobs!r}\.",
+    ):
+        run_discordance(dataset, n_jobs=n_jobs)

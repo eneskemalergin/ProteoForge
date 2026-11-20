@@ -6,6 +6,10 @@ All notable changes to ProteoForge are documented here. The format follows [Keep
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-11-19
+
+The first release on PyPI. `discover()` runs the four stages in one call, `proteoforge.plot` draws two figures of one protein, and a user guide covers the input table, the method, the results folder, and the limits. The results folder gains a table of peptide profiles and can be read back, and more input mistakes stop a run with a message that names them.
+
 ### Added
 
 - **One call** (`discover()`): `discover(peptides, config)` runs the four stages and returns a `DiscoveryResult`. `peptides` is a Polars frame, a lazy frame, or the path of a Parquet, CSV, or TSV file.
@@ -84,6 +88,21 @@ All notable changes to ProteoForge are documented here. The format follows [Keep
 - **Settings in the run record** (`run.json`): `settings` repeats every setting of the analysis. It held eight of them and left out `input_is_log2`, `wls_biological_weight`, and the five clustering settings beside `cut` and `linkage`.
   - The design, the names of the input columns, and `n_jobs` stay in `config.yaml` only.
   - The format version stays 1: keys were added, and none was removed or changed.
+- **Names in a config file read as written** (`Config.from_yaml()`, `Config.from_yaml_path()`): condition names, sample IDs, and the names in `column_map` are taken as the file writes them. YAML read `NO` as false, `01` as 1, and `1.50` as 1.5, so a sample written that way was missing from the table or matched another one.
+  - A key written twice in one mapping is rejected, with the line where it repeats. YAML kept the second value, so a condition listed twice lost its first samples without a word.
+  - `Config.from_dict()` rejects two condition names that are the same text, such as `1` and `"1"`, and a condition name or sample ID that is true, false, a list, or a mapping. It kept one of the two conditions, and turned the others into text.
+- **Protein groups with an empty member** (`prepare()`, `read_peptides()`): spaces around an accession are ignored and an empty one is skipped, so `;P1` becomes `P1`. It became the empty ID, and every protein written that way was tested as one.
+  - A group of separators alone, and an ID that is empty or only spaces, is rejected as a missing ID.
+- **A `column_map` entry for a column the file lacks** (`read_peptides()`, `prepare_from_parquet()`, `discover()`): it is rejected, and the message names it. The entry was ignored, and a column with ProteoForge's name, when the file had one, was read in its place.
+- **IDs in a provenance file read as text** (`read_provenance()`): the key columns of a CSV or TSV file are read as text, as in the peptide table, so `007` keeps its zeros. They were read as numbers, and their keys then matched no peptide.
+  - A provenance file that cannot be read raises `ProteoForgeIOError`. It raised an error of Polars.
+- **Messages that named the wrong cause**:
+  - A provenance table with two rows for one peptide and sample is rejected as such. The message reported duplicate keys in the peptide table.
+  - A sample listed twice in one condition is named with its condition. The message said that it was in more than one condition.
+  - A provenance table without a key column is told that `column_map` does not apply to it.
+  - `Config.from_dict()` given something other than a mapping says so. The message reported unknown keys.
+  - A results folder whose `run.json` holds no format version is refused as not a results folder. The message reported format version `None`.
+- **The worker count of a stage** (`run_discordance(n_jobs=...)`): 0 and numbers below -1 are rejected, as in `Config.n_jobs`. The fit ran on one core and recorded the number as given.
 
 ### Removed
 
@@ -271,3 +290,6 @@ The first version: peptide I/O, validation, and control-relative normalization.
 
 - **Python**: minimum 3.12, test target 3.12 to 3.15.
 - **Dependencies**: NumPy 2.2+, Polars 1.26+, and PyYAML.
+
+[Unreleased]: https://github.com/eneskemalergin/ProteoForge/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/eneskemalergin/ProteoForge/releases/tag/v0.1.0

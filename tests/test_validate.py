@@ -743,7 +743,10 @@ def test_prepare_rejects_a_provenance_that_is_lazy(
 
     with pytest.raises(
         ProteoForgeValidationError,
-        match=r"provenance table must be a Polars DataFrame, got .*LazyFrame",
+        match=(
+            r"provenance table must be a Polars DataFrame, got .*LazyFrame\. "
+            r"Call \.collect\(\) on it first\.$"
+        ),
     ):
         prepare(
             minimal_peptides_frame,
@@ -962,6 +965,30 @@ def test_prepare_rejects_null_ids(
     with pytest.raises(
         ProteoForgeValidationError,
         match=rf"Column '{column}' has 2 row\(s\) without a value",
+    ):
+        prepare(frame.lazy() if lazy else frame, minimal_config)
+
+
+@pytest.mark.parametrize("blank", ["", "  "], ids=["empty", "spaces"])
+@pytest.mark.parametrize("column", ["protein_id", "peptide_id", "sample_id"])
+@pytest.mark.parametrize("lazy", [False, True], ids=["eager", "lazy"])
+def test_prepare_rejects_blank_ids(
+    minimal_peptides_frame,
+    minimal_config,
+    column: str,
+    lazy: bool,
+    blank: str,
+) -> None:
+    # An empty protein ID would be one protein holding the peptides of many.
+    frame = minimal_peptides_frame.with_columns(
+        pl.when(pl.int_range(pl.len()) < 2)
+        .then(pl.lit(blank))
+        .otherwise(pl.col(column))
+        .alias(column)
+    )
+    with pytest.raises(
+        ProteoForgeValidationError,
+        match=rf"Column '{column}' has 2 row\(s\) without a value \(null, empty",
     ):
         prepare(frame.lazy() if lazy else frame, minimal_config)
 

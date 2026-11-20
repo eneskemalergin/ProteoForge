@@ -19,6 +19,8 @@ Both are required, and nothing else is.
 - **`conditions`** maps each condition to its sample IDs: two or more conditions, each with two or more samples. Only the samples listed here are used, and a sample may belong to one condition only. The conditions keep their order from the file, with the control moved to the front, and that is their order in profiles and figures.
 - **`control_condition`** names the reference condition, one of the names under `conditions`. With the default centering every peptide is centered on its values in this condition.
 
+Condition names and sample IDs are read as they are written in the file, so they match the table's text: `01` stays `01`, and `NO` stays `NO` where YAML would read the number 1 and false. A key written twice in one mapping, such as a condition listed twice, stops the run with the line where it is repeated, since YAML would keep the second list and drop the first.
+
 ## The table
 
 | Setting         | Default  |
